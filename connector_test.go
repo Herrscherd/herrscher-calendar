@@ -38,7 +38,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
 	if kind.SignIn != contracts.SignInOAuth {
 		t.Fatalf("sign in = %v, want oauth", kind.SignIn)
 	}
-	if kind.OAuth.ClientID != "" || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
+	if kind.OAuth.ClientID != "" || kind.OAuth.ClientIDSetting != settingClientID || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
 		t.Fatalf("oauth endpoint = %+v", kind.OAuth)
 	}
 	want := []string{calendarListScope, eventsScope}

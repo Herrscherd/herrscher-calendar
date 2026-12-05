@@ -55,6 +55,7 @@ type service struct {
 	client  *http.Client
 	secrets contracts.ConnectorSecrets
 	exposed []string
+	state   string
 }
 
 func newService(base string, secrets contracts.ConnectorSecrets, exposed []string) *service {

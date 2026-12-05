@@ -92,9 +92,10 @@ func kinds() []contracts.ConnectorKind {
 				{Key: settingCalendars, Help: "calendar.setting.calendars"},
 			},
 			OAuth: contracts.OAuthEndpoint{
-				AuthURL:  googleAuthURL,
-				TokenURL: googleExchangeURL,
-				Scopes:   []string{calendarListScope, eventsScope},
+				AuthURL:         googleAuthURL,
+				TokenURL:        googleExchangeURL,
+				ClientIDSetting: settingClientID,
+				Scopes:          []string{calendarListScope, eventsScope},
 			},
 		},
 	}
@@ -109,7 +110,11 @@ func newAccountService(base string, config contracts.ConnectorConfig, secrets co
 	if err != nil {
 		return nil, err
 	}
-	return newService(base, secrets, exposed), nil
+	account := newService(base, secrets, exposed)
+	if config.Dir != "" {
+		account.state = instanceDir(config.Dir, config.Instance)
+	}
+	return account, nil
 }
 
 func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -129,7 +134,7 @@ func listEvents(ctx context.Context, account *service, call contracts.OperationC
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	events, err := account.eventsOfExposed(ctx, win)
+	events, err := account.eventsWithin(ctx, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -146,7 +151,7 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	events, err := account.eventsOfExposed(ctx, win)
+	events, err := account.eventsWithin(ctx, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

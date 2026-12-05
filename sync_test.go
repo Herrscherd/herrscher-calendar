@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -127,7 +128,7 @@ func TestAnInstanceAddedAgainSyncsAgainAfterForget(t *testing.T) {
 func TestTheSyncWithoutStateDirRefuses(t *testing.T) {
 	var requests int
 	calendarSync := eventsServer(t, 1, &requests)
-	if err := calendarSync.sync(t.Context(), syncConfig(t, ""), tokenSecrets(t)); err != ErrNoStateDir {
+	if err := calendarSync.sync(t.Context(), syncConfig(t, ""), tokenSecrets(t)); !errors.Is(err, ErrNoStateDir) {
 		t.Fatalf("sync without dir = %v, want ErrNoStateDir", err)
 	}
 	if requests != 0 {

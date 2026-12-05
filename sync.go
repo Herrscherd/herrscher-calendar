@@ -19,6 +19,9 @@ const (
 	stateDirMode    = 0o700
 	snapshotName    = "snapshot.json"
 	forgottenSuffix = ".forgotten"
+	stateFileMode   = 0o600
+	syncTimeout     = 30 * time.Second
+	staleAfter      = 2 * syncEvery
 )
 
 // ErrNoStateDir reports a connector given no directory to keep its state in.
@@ -33,6 +36,7 @@ type snapshot struct {
 	SyncedAt time.Time       `json:"synced_at"`
 	From     time.Time       `json:"from"`
 	To       time.Time       `json:"to"`
+	Complete bool            `json:"complete"`
 	Events   []calendarEvent `json:"events"`
 }
 
@@ -51,7 +55,7 @@ func (s *syncer) forget(_ context.Context, config contracts.ConnectorConfig) err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.WriteFile(tombstonePath(config.Dir, config.Instance), nil, 0o600); err != nil {
+	if err := os.WriteFile(tombstonePath(config.Dir, config.Instance), nil, stateFileMode); err != nil {
 		return err
 	}
 	return os.RemoveAll(instanceDir(config.Dir, config.Instance))
@@ -67,6 +71,8 @@ func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil || forgotten {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
 	account, err := newAccountService(s.base, config, secrets)
 	if err != nil {
 		return err
@@ -79,33 +85,99 @@ func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, sec
 	}
 	sortEvents(events)
 	kept := events[:min(len(events), maxSyncedEvents)]
-	return writeSnapshot(instanceDir(config.Dir, config.Instance), snapshot{SyncedAt: now, From: win.from, To: win.to, Events: kept})
+	return writeSnapshot(instanceDir(config.Dir, config.Instance), snapshot{
+		SyncedAt: now,
+		From:     win.from,
+		To:       win.to,
+		Complete: len(events) <= maxSyncedEvents,
+		Events:   kept,
+	})
 }
 
-func writeSnapshot(root string, snap snapshot) (err error) {
-	if err := os.MkdirAll(root, stateDirMode); err != nil {
-		return err
+func (s *service) eventsWithin(ctx context.Context, win window) ([]calendarEvent, error) {
+	if snap, ok := s.freshSnapshot(win, time.Now()); ok {
+		return snap.overlapping(win), nil
 	}
+	return s.eventsOfExposed(ctx, win)
+}
+
+func (s *service) freshSnapshot(win window, now time.Time) (snapshot, bool) {
+	if s.state == "" {
+		return snapshot{}, false
+	}
+	snap, err := readSnapshotFile(s.state)
+	if err != nil || !snap.covers(win, now) {
+		return snapshot{}, false
+	}
+	return snap, true
+}
+
+func (snap snapshot) covers(win window, now time.Time) bool {
+	age := now.Sub(snap.SyncedAt)
+	fresh := age >= 0 && age <= staleAfter
+	return snap.Complete && fresh && !win.from.Before(snap.From) && !win.to.After(snap.To)
+}
+
+func (snap snapshot) overlapping(win window) []calendarEvent {
+	events := []calendarEvent{}
+	for index := range snap.Events {
+		event := snap.Events[index]
+		if event.End.After(win.from) && event.Start.Before(win.to) {
+			event.Start = event.Start.In(win.zone)
+			event.End = event.End.In(win.zone)
+			events = append(events, event)
+		}
+	}
+	return events
+}
+
+func readSnapshotFile(root string) (snapshot, error) {
+	raw, err := readInRoot(root, snapshotName)
+	if err != nil {
+		return snapshot{}, err
+	}
+	return decodeSnapshot(raw)
+}
+
+func readInRoot(root, name string) ([]byte, error) {
+	directory, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	raw, readErr := directory.ReadFile(name)
+	return raw, errors.Join(readErr, directory.Close())
+}
+
+func decodeSnapshot(raw []byte) (snapshot, error) {
+	var snap snapshot
+	err := json.Unmarshal(raw, &snap)
+	return snap, err
+}
+
+func writeSnapshot(root string, snap snapshot) error {
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(root, "snapshot-*.tmp")
-	if err != nil {
-		return err
+	return writeFileAtomically(root, snapshotName, raw)
+}
+
+func writeFileAtomically(root, name string, raw []byte) error {
+	if mkdirErr := os.MkdirAll(root, stateDirMode); mkdirErr != nil {
+		return mkdirErr
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.Remove(temp.Name()))
-		}
-	}()
-	if _, err := temp.Write(raw); err != nil {
-		return errors.Join(err, temp.Close())
+	temp, createErr := os.CreateTemp(root, "snapshot-*.tmp")
+	if createErr != nil {
+		return createErr
 	}
-	if err := temp.Close(); err != nil {
-		return err
+	_, writeErr := temp.Write(raw)
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
+		return errors.Join(err, os.Remove(temp.Name()))
 	}
-	return os.Rename(temp.Name(), filepath.Join(root, snapshotName))
+	if renameErr := os.Rename(temp.Name(), filepath.Join(root, name)); renameErr != nil {
+		return errors.Join(renameErr, os.Remove(temp.Name()))
+	}
+	return nil
 }
 
 func exists(path string) (bool, error) {
