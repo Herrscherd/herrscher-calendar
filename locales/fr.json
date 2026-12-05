@@ -10,6 +10,7 @@
   {"id": "calendar.kind.google", "description": "Aide du type google", "other": "Google Agenda, connecté par le navigateur"},
   {"id": "calendar.setting.client_id", "description": "Aide du réglage client_id", "other": "obligatoire : l'identifiant client OAuth de votre projet Google Cloud, avec l'API Google Calendar activée ; créez-le dans la console Google Cloud et collez-le ici"},
   {"id": "calendar.setting.calendars", "description": "Aide du réglage calendars", "other": "les agendas exposés, séparés par des virgules, primary par défaut"},
+  {"id": "calendar.data.snapshot", "description": "Avis avant les événements ou les créneaux libres quand Google Agenda est injoignable et que la réponse vient de la copie locale", "other": "Google Agenda est injoignable : cette réponse vient de la copie locale synchronisée le {{.SyncedAt}}."},
   {"id": "calendar.calendars.empty", "description": "Texte quand un compte ne liste aucun agenda", "other": "aucun agenda"},
   {"id": "calendar.calendars.exposed", "description": "Texte d'un agenda exposé par le compte", "other": "exposé"},
   {"id": "calendar.calendars.hidden", "description": "Texte d'un agenda non exposé par le compte", "other": "masqué"},

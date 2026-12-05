@@ -52,14 +52,18 @@ func eventsText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &events); err != nil {
 		return "", err
 	}
+	notice, err := snapshotNotice(view)
+	if err != nil {
+		return "", err
+	}
 	if len(events) == 0 {
-		return view.Text("calendar.events.empty", nil), nil
+		return withNotice(notice, view.Text("calendar.events.empty", nil)), nil
 	}
 	lines := make([]string, 0, len(events))
 	for index := range events {
 		lines = append(lines, eventLine(view, &events[index]))
 	}
-	return strings.Join(lines, "\n"), nil
+	return withNotice(notice, strings.Join(lines, "\n")), nil
 }
 
 func eventLine(view contracts.TextView, event *calendarEvent) string {
@@ -79,13 +83,38 @@ func freeText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &slots); err != nil {
 		return "", err
 	}
+	notice, err := snapshotNotice(view)
+	if err != nil {
+		return "", err
+	}
 	if len(slots) == 0 {
-		return view.Text("calendar.free.empty", nil), nil
+		return withNotice(notice, view.Text("calendar.free.empty", nil)), nil
 	}
 	lines := make([]string, 0, len(slots))
 	for _, slot := range slots {
 		length := view.Text("calendar.free.minutes", map[string]any{"Minutes": slot.Minutes})
 		lines = append(lines, strings.Join([]string{slot.Start.Format(time.RFC3339), slot.End.Format(time.RFC3339), length}, "  "))
 	}
-	return strings.Join(lines, "\n"), nil
+	return withNotice(notice, strings.Join(lines, "\n")), nil
+}
+
+func snapshotNotice(view contracts.TextView) (string, error) {
+	if len(view.Meta) == 0 {
+		return "", nil
+	}
+	var meta readMeta
+	if err := json.Unmarshal(view.Meta, &meta); err != nil {
+		return "", err
+	}
+	if meta.Source != sourceSnapshot {
+		return "", nil
+	}
+	return view.Text("calendar.data.snapshot", map[string]any{"SyncedAt": meta.SyncedAt.Format(time.RFC3339)}), nil
+}
+
+func withNotice(notice, body string) string {
+	if notice == "" {
+		return body
+	}
+	return notice + "\n" + body
 }

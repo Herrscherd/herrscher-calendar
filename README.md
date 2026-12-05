@@ -8,8 +8,52 @@ local files.
 
 Category: connector. Port: `contracts.Connector`. Family: `calendar`.
 
-This repository is being built. Its first commit only sets up the module, the
-license, the quality chain and the continuous integration.
+## Operations
+
+- `calendars` lists the calendars of an account and says which ones the
+  instance exposes.
+- `events` lists the events of the exposed calendars in a window of 31 days at
+  most, in the zone asked for.
+- `free` lists the free windows of at least the minutes asked for, in the same
+  window.
+
+Both `events` and `free` read Google Calendar live on every call. Only when
+Google Calendar cannot be reached do they fall back to the local copy kept by
+the periodic sync, and only when that copy is complete, no older than two sync
+intervals (30 minutes), and covers the whole window. Such an answer starts with
+a notice giving the time of the sync, and its metadata carries the same
+`source` and `synced_at` values. An answer that is not live is never presented
+as current.
+
+## Access
+
+The OAuth flow asks for two read-only scopes, `calendar.calendarlist.readonly`
+and `calendar.events.readonly`. The access token travels only in the
+`Authorization` header. Redirects are refused and each answer is read up to
+4 MiB. Titles are cleaned of control characters and capped at 200 characters.
+The OAuth client ID is a required setting of the instance, never a value built
+into the connector.
+
+## Pagination
+
+Each listing follows its pages up to 20. A listing that the service still
+continues after the twentieth page fails with `ErrTooManyPages` instead of
+returning a partial answer, so no caller ever presents truncated events or free
+windows as complete.
+
+## Local copy
+
+The periodic sync reads the next 31 days of each exposed calendar and writes a
+`snapshot.json` in the instance directory: events kept as Google sent them, the
+all day events as civil dates. Each read converts them in the zone of the
+request, so a snapshot answer and a live answer for the same window are the same.
+The copy keeps at most 500 events; a longer window is stored incomplete and is
+never used. The sync writes atomically, with mode 0600 in a 0700 directory.
+
+`Forget` removes the instance directory and advances a generation counter kept
+next to it. A sync that was in flight when the instance was forgotten notices
+the new generation under the lock and writes nothing. `Holds` only reads whether
+the directory exists.
 
 ## Development
 

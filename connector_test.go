@@ -134,7 +134,7 @@ func textKeys() []string {
 	return []string{
 		"calendar.calendars.empty", "calendar.calendars.exposed", "calendar.calendars.hidden",
 		"calendar.events.empty", "calendar.events.all_day", "calendar.events.untitled",
-		"calendar.free.empty", "calendar.free.minutes",
+		"calendar.free.empty", "calendar.free.minutes", "calendar.data.snapshot",
 	}
 }
 

@@ -10,6 +10,7 @@
   {"id": "calendar.kind.google", "description": "Help of the kind google", "other": "Google Calendar, signed in with a browser"},
   {"id": "calendar.setting.client_id", "description": "Help of the setting client_id", "other": "required: the OAuth client ID of your Google Cloud project, with the Google Calendar API enabled; create it in the Google Cloud console and paste it here"},
   {"id": "calendar.setting.calendars", "description": "Help of the setting calendars", "other": "the calendars exposed, separated by commas, primary by default"},
+  {"id": "calendar.data.snapshot", "description": "Notice before the events or the free windows when Google Calendar could not be reached and the answer comes from the local copy", "other": "Google Calendar could not be reached: this answer comes from the local copy synced at {{.SyncedAt}}."},
   {"id": "calendar.calendars.empty", "description": "Text when an account lists no calendar", "other": "no calendar"},
   {"id": "calendar.calendars.exposed", "description": "Text of a calendar the account exposes", "other": "exposed"},
   {"id": "calendar.calendars.hidden", "description": "Text of a calendar the account does not expose", "other": "hidden"},

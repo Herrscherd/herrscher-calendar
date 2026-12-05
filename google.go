@@ -39,6 +39,8 @@ var (
 	ErrResponseInvalid = errors.New("the calendar service answered an unreadable event")
 	// ErrCalendarHidden reports a call naming a calendar the instance does not expose.
 	ErrCalendarHidden = errors.New("the instance does not expose this calendar")
+	// ErrTooManyPages reports a listing the service still continues after the pages a call reads, so the answer would be partial.
+	ErrTooManyPages = errors.New("the calendar service has more pages than a call reads")
 )
 
 // ServiceError reports a status of the calendar service other than success or a refused token.
@@ -99,6 +101,11 @@ type googleEvent struct {
 type eventsPage struct {
 	Items         []googleEvent `json:"items"`
 	NextPageToken string        `json:"nextPageToken"`
+}
+
+type rawEvent struct {
+	Calendar string      `json:"calendar"`
+	Event    googleEvent `json:"event"`
 }
 
 type calendarEvent struct {
@@ -167,11 +174,11 @@ func (s *service) calendarList(ctx context.Context) ([]calendarEntry, error) {
 		}
 		token = page.NextPageToken
 	}
-	return entries, nil
+	return nil, ErrTooManyPages
 }
 
-func (s *service) events(ctx context.Context, calendar string, win window) ([]calendarEvent, error) {
-	var events []calendarEvent
+func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([]rawEvent, error) {
+	var raws []rawEvent
 	token := ""
 	for range maxPages {
 		var page eventsPage
@@ -189,37 +196,53 @@ func (s *service) events(ctx context.Context, calendar string, win window) ([]ca
 			return nil, err
 		}
 		for index := range page.Items {
-			event, err := convertEvent(calendar, &page.Items[index], win.zone)
-			if err != nil {
-				return nil, err
-			}
-			events = append(events, event)
+			raws = append(raws, rawEvent{Calendar: calendar, Event: page.Items[index]})
 		}
 		if page.NextPageToken == "" {
-			return events, nil
+			return raws, nil
 		}
 		token = page.NextPageToken
+	}
+	return nil, ErrTooManyPages
+}
+
+func (s *service) events(ctx context.Context, calendar string, win window) ([]calendarEvent, error) {
+	raws, err := s.rawEvents(ctx, calendar, win)
+	if err != nil {
+		return nil, err
+	}
+	return convertRaws(raws, win.zone)
+}
+
+func convertRaws(raws []rawEvent, zone *time.Location) ([]calendarEvent, error) {
+	events := make([]calendarEvent, 0, len(raws))
+	for index := range raws {
+		event, err := convertEvent(raws[index], zone)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
 	}
 	return events, nil
 }
 
-func convertEvent(calendar string, raw *googleEvent, zone *time.Location) (calendarEvent, error) {
-	start, allDay, err := eventInstant(raw.Start, zone)
+func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
+	start, allDay, err := eventInstant(raw.Event.Start, zone)
 	if err != nil {
 		return calendarEvent{}, err
 	}
-	end, _, err := eventInstant(raw.End, zone)
+	end, _, err := eventInstant(raw.Event.End, zone)
 	if err != nil {
 		return calendarEvent{}, err
 	}
 	return calendarEvent{
-		Calendar:     calendar,
-		ID:           raw.ID,
-		Title:        cleanTitle(raw.Summary),
-		Status:       raw.Status,
-		Transparency: raw.Transparency,
-		Start:        start,
-		End:          end,
+		Calendar:     raw.Calendar,
+		ID:           raw.Event.ID,
+		Title:        cleanTitle(raw.Event.Summary),
+		Status:       raw.Event.Status,
+		Transparency: raw.Event.Transparency,
+		Start:        start.In(zone),
+		End:          end.In(zone),
 		AllDay:       allDay,
 	}, nil
 }
@@ -275,6 +298,18 @@ func (s *service) eventsOfExposed(ctx context.Context, win window) ([]calendarEv
 			return nil, err
 		}
 		all = append(all, events...)
+	}
+	return all, nil
+}
+
+func (s *service) rawEventsOfExposed(ctx context.Context, win window) ([]rawEvent, error) {
+	var all []rawEvent
+	for _, calendar := range s.exposed {
+		raws, err := s.rawEvents(ctx, calendar, win)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, raws...)
 	}
 	return all, nil
 }

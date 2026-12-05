@@ -1,8 +1,4 @@
-// Package calendar is the calendar connector of herrscher: the Google Calendar
-// kind, signed in with OAuth by the host, and the read operations calendars,
-// events and free on the calendars an instance exposes. herrscher gives them
-// their verbs, their self tools, the access of each agent, the journal and the
-// local files; this package owns the Google Calendar API alone.
+// Package calendar is the Google Calendar connector of herrscher.
 package calendar
 
 import (
@@ -33,6 +29,26 @@ type freeSlot struct {
 	Minutes int       `json:"minutes"`
 }
 
+type eventsReading struct {
+	events   []calendarEvent
+	syncedAt time.Time
+	cached   bool
+}
+
+type readMeta struct {
+	Source   string    `json:"source"`
+	SyncedAt time.Time `json:"synced_at"`
+}
+
+const sourceSnapshot = "snapshot"
+
+func (reading eventsReading) meta() any {
+	if !reading.cached {
+		return nil
+	}
+	return readMeta{Source: sourceSnapshot, SyncedAt: reading.syncedAt}
+}
+
 // Connector declares the calendar connector.
 func Connector() *contracts.Connector {
 	return connectorWith()
@@ -60,7 +76,7 @@ func connectorWith() *contracts.Connector {
 			},
 		}, findFree).WithText(freeText),
 	).WithHooks(contracts.ConnectorHooks{
-		Holds:     calendarSync.holds,
+		Holds:     holds,
 		Forget:    calendarSync.forget,
 		Sync:      calendarSync.sync,
 		SyncEvery: syncEvery,
@@ -134,12 +150,12 @@ func listEvents(ctx context.Context, account *service, call contracts.OperationC
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	events, err := account.eventsWithin(ctx, win)
+	reading, err := account.eventsWithin(ctx, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	sortEvents(events)
-	return contracts.OperationOutput{Data: publicEvents(events)}, nil
+	sortEvents(reading.events)
+	return contracts.OperationOutput{Data: publicEvents(reading.events), Meta: reading.meta()}, nil
 }
 
 func findFree(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -151,11 +167,11 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	events, err := account.eventsWithin(ctx, win)
+	reading, err := account.eventsWithin(ctx, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	windows := freeWindows(busyIntervals(events), win, minimum)
+	windows := freeWindows(busyIntervals(reading.events), win, minimum)
 	slots := make([]freeSlot, 0, len(windows))
 	for _, window := range windows {
 		slots = append(slots, freeSlot{
@@ -164,7 +180,7 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 			Minutes: int(window.duration() / time.Minute),
 		})
 	}
-	return contracts.OperationOutput{Data: slots}, nil
+	return contracts.OperationOutput{Data: slots, Meta: reading.meta()}, nil
 }
 
 func sortEvents(events []calendarEvent) {

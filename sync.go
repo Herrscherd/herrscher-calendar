@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -14,14 +15,14 @@ import (
 )
 
 const (
-	syncEvery       = 15 * time.Minute
-	maxSyncedEvents = 500
-	stateDirMode    = 0o700
-	snapshotName    = "snapshot.json"
-	forgottenSuffix = ".forgotten"
-	stateFileMode   = 0o600
-	syncTimeout     = 30 * time.Second
-	staleAfter      = 2 * syncEvery
+	syncEvery        = 15 * time.Minute
+	maxSyncedEvents  = 500
+	stateDirMode     = 0o700
+	snapshotName     = "snapshot.json"
+	generationSuffix = ".generation"
+	stateFileMode    = 0o600
+	syncTimeout      = 30 * time.Second
+	staleAfter       = 2 * syncEvery
 )
 
 // ErrNoStateDir reports a connector given no directory to keep its state in.
@@ -33,19 +34,14 @@ type syncer struct {
 }
 
 type snapshot struct {
-	SyncedAt time.Time       `json:"synced_at"`
-	From     time.Time       `json:"from"`
-	To       time.Time       `json:"to"`
-	Complete bool            `json:"complete"`
-	Events   []calendarEvent `json:"events"`
+	SyncedAt time.Time  `json:"synced_at"`
+	From     time.Time  `json:"from"`
+	To       time.Time  `json:"to"`
+	Complete bool       `json:"complete"`
+	Events   []rawEvent `json:"events"`
 }
 
-func (s *syncer) holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := os.Remove(tombstonePath(dir, instance)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
-	}
+func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {
 	return exists(instanceDir(dir, instance))
 }
 
@@ -55,7 +51,12 @@ func (s *syncer) forget(_ context.Context, config contracts.ConnectorConfig) err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.WriteFile(tombstonePath(config.Dir, config.Instance), nil, stateFileMode); err != nil {
+	generation, err := readGeneration(config.Dir, config.Instance)
+	if err != nil {
+		return err
+	}
+	err = writeFileAtomically(config.Dir, generationName(config.Instance), []byte(strconv.FormatUint(generation+1, 10)))
+	if err != nil {
 		return err
 	}
 	return os.RemoveAll(instanceDir(config.Dir, config.Instance))
@@ -65,10 +66,8 @@ func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, sec
 	if config.Dir == "" {
 		return ErrNoStateDir
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	forgotten, err := exists(tombstonePath(config.Dir, config.Instance))
-	if err != nil || forgotten {
+	started, err := s.currentGeneration(config)
+	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
@@ -79,29 +78,63 @@ func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, sec
 	}
 	now := time.Now()
 	win := window{from: now, to: now.Add(maxWindow), zone: time.UTC}
-	events, err := account.eventsOfExposed(ctx, win)
+	raws, fetchErr := account.rawEventsOfExposed(ctx, win)
+	if fetchErr != nil && !errors.Is(fetchErr, ErrTooManyPages) {
+		return fetchErr
+	}
+	snap := snapshot{SyncedAt: now, From: win.from, To: win.to}
+	if fetchErr == nil {
+		if _, validErr := convertRaws(raws, time.UTC); validErr != nil {
+			return validErr
+		}
+		snap.Complete = len(raws) <= maxSyncedEvents
+		snap.Events = raws[:min(len(raws), maxSyncedEvents)]
+	}
+	return s.writeIfUnforgotten(config, started, snap, fetchErr)
+}
+
+func (s *syncer) currentGeneration(config contracts.ConnectorConfig) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return readGeneration(config.Dir, config.Instance)
+}
+
+func (s *syncer) writeIfUnforgotten(config contracts.ConnectorConfig, started uint64, snap snapshot, fetchErr error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, err := readGeneration(config.Dir, config.Instance)
 	if err != nil {
 		return err
 	}
-	sortEvents(events)
-	kept := events[:min(len(events), maxSyncedEvents)]
-	return writeSnapshot(instanceDir(config.Dir, config.Instance), snapshot{
-		SyncedAt: now,
-		From:     win.from,
-		To:       win.to,
-		Complete: len(events) <= maxSyncedEvents,
-		Events:   kept,
-	})
-}
-
-func (s *service) eventsWithin(ctx context.Context, win window) ([]calendarEvent, error) {
-	if snap, ok := s.freshSnapshot(win, time.Now()); ok {
-		return snap.overlapping(win), nil
+	if current != started {
+		return nil
 	}
-	return s.eventsOfExposed(ctx, win)
+	if err := writeSnapshot(instanceDir(config.Dir, config.Instance), snap); err != nil {
+		return err
+	}
+	return fetchErr
 }
 
-func (s *service) freshSnapshot(win window, now time.Time) (snapshot, bool) {
+func (s *service) eventsWithin(ctx context.Context, win window) (eventsReading, error) {
+	events, err := s.eventsOfExposed(ctx, win)
+	if err == nil {
+		return eventsReading{events: events}, nil
+	}
+	if !errors.Is(err, ErrServiceUnreachable) {
+		return eventsReading{}, err
+	}
+	snap, ok := s.coveringSnapshot(win, time.Now())
+	if !ok {
+		return eventsReading{}, err
+	}
+	events, err = snap.within(win)
+	if err != nil {
+		return eventsReading{}, err
+	}
+	return eventsReading{events: events, syncedAt: snap.SyncedAt, cached: true}, nil
+}
+
+func (s *service) coveringSnapshot(win window, now time.Time) (snapshot, bool) {
 	if s.state == "" {
 		return snapshot{}, false
 	}
@@ -118,17 +151,18 @@ func (snap snapshot) covers(win window, now time.Time) bool {
 	return snap.Complete && fresh && !win.from.Before(snap.From) && !win.to.After(snap.To)
 }
 
-func (snap snapshot) overlapping(win window) []calendarEvent {
+func (snap snapshot) within(win window) ([]calendarEvent, error) {
+	converted, err := convertRaws(snap.Events, win.zone)
+	if err != nil {
+		return nil, err
+	}
 	events := []calendarEvent{}
-	for index := range snap.Events {
-		event := snap.Events[index]
-		if event.End.After(win.from) && event.Start.Before(win.to) {
-			event.Start = event.Start.In(win.zone)
-			event.End = event.End.In(win.zone)
-			events = append(events, event)
+	for index := range converted {
+		if converted[index].End.After(win.from) && converted[index].Start.Before(win.to) {
+			events = append(events, converted[index])
 		}
 	}
-	return events
+	return events, nil
 }
 
 func readSnapshotFile(root string) (snapshot, error) {
@@ -136,7 +170,20 @@ func readSnapshotFile(root string) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
-	return decodeSnapshot(raw)
+	var snap snapshot
+	err = json.Unmarshal(raw, &snap)
+	return snap, err
+}
+
+func readGeneration(dir string, instance contracts.ConnectorName) (uint64, error) {
+	raw, err := readInRoot(dir, generationName(instance))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(string(raw), 10, 64)
 }
 
 func readInRoot(root, name string) ([]byte, error) {
@@ -146,12 +193,6 @@ func readInRoot(root, name string) ([]byte, error) {
 	}
 	raw, readErr := directory.ReadFile(name)
 	return raw, errors.Join(readErr, directory.Close())
-}
-
-func decodeSnapshot(raw []byte) (snapshot, error) {
-	var snap snapshot
-	err := json.Unmarshal(raw, &snap)
-	return snap, err
 }
 
 func writeSnapshot(root string, snap snapshot) error {
@@ -166,7 +207,7 @@ func writeFileAtomically(root, name string, raw []byte) error {
 	if mkdirErr := os.MkdirAll(root, stateDirMode); mkdirErr != nil {
 		return mkdirErr
 	}
-	temp, createErr := os.CreateTemp(root, "snapshot-*.tmp")
+	temp, createErr := os.CreateTemp(root, "state-*.tmp")
 	if createErr != nil {
 		return createErr
 	}
@@ -196,6 +237,6 @@ func instanceDir(dir string, instance contracts.ConnectorName) string {
 	return filepath.Join(dir, instance.String())
 }
 
-func tombstonePath(dir string, instance contracts.ConnectorName) string {
-	return filepath.Join(dir, instance.String()+forgottenSuffix)
+func generationName(instance contracts.ConnectorName) string {
+	return instance.String() + generationSuffix
 }

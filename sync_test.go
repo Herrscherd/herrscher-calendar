@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -77,9 +80,12 @@ func TestTheSyncKeepsAtMostMaxSyncedEvents(t *testing.T) {
 	if len(snap.Events) != maxSyncedEvents {
 		t.Fatalf("kept %d events, want %d: the quota counts only what is kept", len(snap.Events), maxSyncedEvents)
 	}
+	if snap.Complete {
+		t.Fatal("a snapshot that dropped events is marked complete")
+	}
 }
 
-func TestForgetErasesTheInstanceAndNoSyncFollows(t *testing.T) {
+func TestForgetErasesTheInstanceAndAdvancesItsGeneration(t *testing.T) {
 	var requests int
 	calendarSync := eventsServer(t, 3, &requests)
 	dir := t.TempDir()
@@ -90,18 +96,15 @@ func TestForgetErasesTheInstanceAndNoSyncFollows(t *testing.T) {
 	if err := calendarSync.forget(t.Context(), config); err != nil {
 		t.Fatalf("forget = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, testInstance)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, testInstance)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("instance directory after forget: %v", err)
 	}
-	before := requests
-	if err := calendarSync.sync(t.Context(), config, tokenSecrets(t)); err != nil {
-		t.Fatalf("sync after forget = %v", err)
+	generation, err := readGeneration(dir, config.Instance)
+	if err != nil {
+		t.Fatalf("readGeneration = %v", err)
 	}
-	if requests != before {
-		t.Fatalf("sync after forget called the service %d times", requests-before)
-	}
-	if _, err := os.Stat(filepath.Join(dir, testInstance)); !os.IsNotExist(err) {
-		t.Fatalf("sync after forget recreated the instance directory: %v", err)
+	if generation != 1 {
+		t.Fatalf("generation after one forget = %d, want 1", generation)
 	}
 }
 
@@ -113,7 +116,7 @@ func TestAnInstanceAddedAgainSyncsAgainAfterForget(t *testing.T) {
 	if err := calendarSync.forget(t.Context(), config); err != nil {
 		t.Fatalf("forget = %v", err)
 	}
-	held, err := calendarSync.holds(t.Context(), dir, config.Instance)
+	held, err := holds(t.Context(), dir, config.Instance)
 	if err != nil || held {
 		t.Fatalf("holds after forget = %v, %v; want false", held, err)
 	}
@@ -122,6 +125,92 @@ func TestAnInstanceAddedAgainSyncsAgainAfterForget(t *testing.T) {
 	}
 	if got := len(readSnapshot(t, filepath.Join(dir, testInstance)).Events); got != 2 {
 		t.Fatalf("kept %d events after adding again, want 2", got)
+	}
+}
+
+func TestHoldsNeverChangesTheState(t *testing.T) {
+	var requests int
+	calendarSync := eventsServer(t, 1, &requests)
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	if err := calendarSync.forget(t.Context(), config); err != nil {
+		t.Fatalf("forget = %v", err)
+	}
+	before, err := readGeneration(dir, config.Instance)
+	if err != nil {
+		t.Fatalf("readGeneration = %v", err)
+	}
+	for range 2 {
+		if _, holdsErr := holds(t.Context(), dir, config.Instance); holdsErr != nil {
+			t.Fatalf("holds = %v", holdsErr)
+		}
+	}
+	after, err := readGeneration(dir, config.Instance)
+	if err != nil {
+		t.Fatalf("readGeneration = %v", err)
+	}
+	if after != before {
+		t.Fatalf("generation moved from %d to %d by holds", before, after)
+	}
+}
+
+func TestAForgetDuringAnInFlightSyncWritesNothing(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var enterOnce sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		enterOnce.Do(func() { close(entered) })
+		<-release
+		reply(t, writer, `{"items":[]}`)
+	}))
+	t.Cleanup(server.Close)
+	calendarSync := &syncer{base: server.URL}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	done := make(chan error, 1)
+	go func() {
+		done <- calendarSync.sync(t.Context(), config, tokenSecrets(t))
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the sync never reached the service")
+	}
+	if err := calendarSync.forget(t.Context(), config); err != nil {
+		t.Fatalf("forget = %v", err)
+	}
+	held, err := holds(t.Context(), dir, config.Instance)
+	if err != nil || held {
+		t.Fatalf("holds after forget = %v, %v; want false", held, err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("sync = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, testInstance, snapshotName)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("snapshot written after a forget during the sync: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, testInstance)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("instance directory recreated after a forget during the sync: %v", err)
+	}
+}
+
+func TestAnEndlessSyncWritesAnIncompleteSnapshotAndReportsIt(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		reply(t, writer, `{"items":[],"nextPageToken":"more"}`)
+	}))
+	t.Cleanup(server.Close)
+	calendarSync := &syncer{base: server.URL}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	if err := calendarSync.sync(t.Context(), config, tokenSecrets(t)); !errors.Is(err, ErrTooManyPages) {
+		t.Fatalf("sync = %v, want ErrTooManyPages", err)
+	}
+	snap := readSnapshot(t, filepath.Join(dir, testInstance))
+	if snap.Complete || len(snap.Events) != 0 {
+		t.Fatalf("snapshot of an endless listing = complete %v with %d events, want incomplete and empty", snap.Complete, len(snap.Events))
 	}
 }
 
