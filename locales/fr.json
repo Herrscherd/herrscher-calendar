@@ -8,6 +8,7 @@
   {"id": "calendar.param.zone", "description": "Aide du paramètre zone", "other": "le fuseau horaire IANA des journées, comme Europe/Paris, UTC par défaut"},
   {"id": "calendar.param.minutes", "description": "Aide du paramètre minutes", "other": "la plus courte plage libre à lister, en minutes, entre 1 et 1440"},
   {"id": "calendar.kind.google", "description": "Aide du type google", "other": "Google Agenda, connecté par le navigateur"},
+  {"id": "calendar.setting.client_id", "description": "Aide du réglage client_id", "other": "obligatoire : l'identifiant client OAuth de votre projet Google Cloud, avec l'API Google Calendar activée ; créez-le dans la console Google Cloud et collez-le ici"},
   {"id": "calendar.setting.calendars", "description": "Aide du réglage calendars", "other": "les agendas exposés, séparés par des virgules, primary par défaut"},
   {"id": "calendar.calendars.empty", "description": "Texte quand un compte ne liste aucun agenda", "other": "aucun agenda"},
   {"id": "calendar.calendars.exposed", "description": "Texte d'un agenda exposé par le compte", "other": "exposé"},

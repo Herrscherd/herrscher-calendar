@@ -35,11 +35,12 @@ type freeSlot struct {
 
 // Connector declares the calendar connector.
 func Connector() *contracts.Connector {
-	return connectorWith(oauthClientID)
+	return connectorWith()
 }
 
-func connectorWith(clientID string) *contracts.Connector {
-	return contracts.NewConnector(Family, kinds(clientID), build,
+func connectorWith() *contracts.Connector {
+	calendarSync := &syncer{base: googleBase}
+	return contracts.NewConnector(Family, kinds(), buildFactory,
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{accountParam()},
@@ -58,7 +59,12 @@ func connectorWith(clientID string) *contracts.Connector {
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
 		}, findFree).WithText(freeText),
-	)
+	).WithHooks(contracts.ConnectorHooks{
+		Holds:     calendarSync.holds,
+		Forget:    calendarSync.forget,
+		Sync:      calendarSync.sync,
+		SyncEvery: syncEvery,
+	})
 }
 
 func accountParam() contracts.OperationParam {
@@ -77,29 +83,33 @@ func zoneParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramZone, Help: "calendar.param.zone", Role: contracts.ParamValue}
 }
 
-func kinds(clientID string) []contracts.ConnectorKind {
+func kinds() []contracts.ConnectorKind {
 	return []contracts.ConnectorKind{
 		{
 			Name: kindGoogle, Help: "calendar.kind.google", SignIn: contracts.SignInOAuth,
 			Settings: []contracts.ConnectorSetting{
+				{Key: settingClientID, Help: "calendar.setting.client_id", Required: true},
 				{Key: settingCalendars, Help: "calendar.setting.calendars"},
 			},
 			OAuth: contracts.OAuthEndpoint{
 				AuthURL:  googleAuthURL,
 				TokenURL: googleExchangeURL,
-				ClientID: clientID,
 				Scopes:   []string{calendarListScope, eventsScope},
 			},
 		},
 	}
 }
 
-func build(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+func buildFactory(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+	return newAccountService(googleBase, config, secrets)
+}
+
+func newAccountService(base string, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
 	exposed, err := parseCalendars(config.Settings.Get(settingCalendars))
 	if err != nil {
 		return nil, err
 	}
-	return newService(googleBase, secrets, exposed), nil
+	return newService(base, secrets, exposed), nil
 }
 
 func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {

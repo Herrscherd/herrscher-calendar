@@ -8,6 +8,7 @@
   {"id": "calendar.param.zone", "description": "Help of the parameter zone", "other": "the IANA time zone of the days, such as Europe/Paris, UTC by default"},
   {"id": "calendar.param.minutes", "description": "Help of the parameter minutes", "other": "the shortest free window to list, in minutes, between 1 and 1440"},
   {"id": "calendar.kind.google", "description": "Help of the kind google", "other": "Google Calendar, signed in with a browser"},
+  {"id": "calendar.setting.client_id", "description": "Help of the setting client_id", "other": "required: the OAuth client ID of your Google Cloud project, with the Google Calendar API enabled; create it in the Google Cloud console and paste it here"},
   {"id": "calendar.setting.calendars", "description": "Help of the setting calendars", "other": "the calendars exposed, separated by commas, primary by default"},
   {"id": "calendar.calendars.empty", "description": "Text when an account lists no calendar", "other": "no calendar"},
   {"id": "calendar.calendars.exposed", "description": "Text of a calendar the account exposes", "other": "exposed"},

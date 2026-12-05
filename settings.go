@@ -12,8 +12,8 @@ const (
 	Family = "calendar"
 
 	kindGoogle        = "google"
-	oauthClientID     = ""
 	settingCalendars  = "calendars"
+	settingClientID   = "client_id"
 	primaryCalendar   = "primary"
 	maxCalendarID     = 256
 	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"

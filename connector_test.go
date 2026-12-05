@@ -10,10 +10,8 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
 )
 
-const testClientID = "test-client.apps.example"
-
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
-	connector := connectorWith(testClientID)
+	connector := connectorWith()
 	connectortest.CheckConnectorDeclarations(t, connector)
 	if err := contracts.ValidateFamily(connector.Family(), []string{"session", "agent"}, nil); err != nil {
 		t.Fatalf("ValidateFamily = %v", err)
@@ -21,18 +19,18 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 }
 
 func TestTheConnectorOnlyReadsAndNeverWrites(t *testing.T) {
-	for _, spec := range connectorWith(testClientID).Operations() {
+	for _, spec := range connectorWith().Operations() {
 		if spec.Effect != contracts.EffectRead {
 			t.Errorf("operation %s has effect %v, want read: the calendar connector creates nothing", spec.Name, spec.Effect)
 		}
 	}
-	if got := len(connectorWith(testClientID).Operations()); got != 3 {
+	if got := len(connectorWith().Operations()); got != 3 {
 		t.Errorf("operations = %d, want 3 read operations", got)
 	}
 }
 
 func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
-	kinds := connectorWith(testClientID).Kinds()
+	kinds := connectorWith().Kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGoogle {
 		t.Fatalf("kinds = %+v, want the single kind google", kinds)
 	}
@@ -40,7 +38,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
 	if kind.SignIn != contracts.SignInOAuth {
 		t.Fatalf("sign in = %v, want oauth", kind.SignIn)
 	}
-	if kind.OAuth.ClientID != testClientID || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
+	if kind.OAuth.ClientID != "" || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
 		t.Fatalf("oauth endpoint = %+v", kind.OAuth)
 	}
 	want := []string{calendarListScope, eventsScope}
@@ -52,6 +50,31 @@ func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
 			t.Errorf("setting %s is secret: the OAuth token is the only secret of the kind", setting.Key)
 		}
 	}
+}
+
+func TestTheClientIDIsARequiredSettingTheOperatorFills(t *testing.T) {
+	settings := connectorWith().Kinds()[0].Settings
+	client := findSetting(t, settings, settingClientID)
+	if !client.Required {
+		t.Errorf("setting %s is not required: adding an instance without a client ID must be refused", settingClientID)
+	}
+	if client.Secret {
+		t.Errorf("setting %s is secret: a client ID is public", settingClientID)
+	}
+	if calendars := findSetting(t, settings, settingCalendars); calendars.Required {
+		t.Errorf("setting %s is required: primary is the default", settingCalendars)
+	}
+}
+
+func findSetting(t *testing.T, settings []contracts.ConnectorSetting, key string) contracts.ConnectorSetting {
+	t.Helper()
+	for _, setting := range settings {
+		if setting.Key == key {
+			return setting
+		}
+	}
+	t.Fatalf("no setting %s", key)
+	return contracts.ConnectorSetting{}
 }
 
 func TestTheCatalogHasEveryKeyInBothLanguages(t *testing.T) {
@@ -93,8 +116,11 @@ func catalogKeys(t *testing.T, file string) []string {
 }
 
 func referencedKeys() []string {
-	connector := connectorWith(testClientID)
-	keys := []string{connector.Kinds()[0].Help, connector.Kinds()[0].Settings[0].Help}
+	connector := connectorWith()
+	keys := []string{connector.Kinds()[0].Help}
+	for _, setting := range connector.Kinds()[0].Settings {
+		keys = append(keys, setting.Help)
+	}
 	for _, spec := range connector.Operations() {
 		keys = append(keys, spec.Help)
 		for _, param := range spec.Params {
