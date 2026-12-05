@@ -60,21 +60,21 @@ func connectorWith() *contracts.Connector {
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{accountParam()},
-		}, listCalendars).WithText(calendarsText),
+		}, messaged(listCalendars)).WithText(calendarsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationEvents, Help: "calendar.op.events", Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
 			},
 			MaxDataBytes: maxEventsBytes,
-		}, listEvents).WithText(eventsText),
+		}, messaged(listEvents)).WithText(eventsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationFree, Help: "calendar.op.free", Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
-		}, findFree).WithText(freeText),
+		}, messaged(findFree)).WithText(freeText),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    calendarSync.forget,
@@ -118,7 +118,8 @@ func kinds() []contracts.ConnectorKind {
 }
 
 func buildFactory(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
-	return newAccountService(googleBase, config, secrets)
+	account, err := newAccountService(googleBase, config, secrets)
+	return account, withMessage(err)
 }
 
 func newAccountService(base string, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {

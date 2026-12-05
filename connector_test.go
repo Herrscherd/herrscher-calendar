@@ -131,11 +131,11 @@ func referencedKeys() []string {
 }
 
 func textKeys() []string {
-	return []string{
+	return append([]string{
 		"calendar.calendars.empty", "calendar.calendars.exposed", "calendar.calendars.hidden",
 		"calendar.events.empty", "calendar.events.all_day", "calendar.events.untitled",
 		"calendar.free.empty", "calendar.free.minutes", "calendar.data.snapshot",
-	}
+	}, errorKeys()...)
 }
 
 type keptSecrets map[string]string
