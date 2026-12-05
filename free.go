@@ -1,0 +1,58 @@
+package calendar
+
+import (
+	"slices"
+	"time"
+)
+
+type interval struct {
+	start time.Time
+	end   time.Time
+}
+
+func (i interval) duration() time.Duration { return i.end.Sub(i.start) }
+
+func busyIntervals(events []calendarEvent) []interval {
+	var busy []interval
+	for index := range events {
+		event := &events[index]
+		if event.Status == statusCancelled || event.Transparency == transparencyTransparent {
+			continue
+		}
+		if !event.End.After(event.Start) {
+			continue
+		}
+		busy = append(busy, interval{start: event.Start, end: event.End})
+	}
+	return busy
+}
+
+func freeWindows(busy []interval, win window, minimum time.Duration) []interval {
+	slices.SortFunc(busy, func(left, right interval) int {
+		return left.start.Compare(right.start)
+	})
+	var free []interval
+	cursor := win.from
+	for _, period := range busy {
+		if !period.start.Before(win.to) {
+			break
+		}
+		if period.start.After(cursor) {
+			free = appendIfAtLeast(free, interval{start: cursor, end: period.start}, minimum)
+		}
+		if period.end.After(cursor) {
+			cursor = period.end
+		}
+	}
+	if cursor.Before(win.to) {
+		free = appendIfAtLeast(free, interval{start: cursor, end: win.to}, minimum)
+	}
+	return free
+}
+
+func appendIfAtLeast(free []interval, candidate interval, minimum time.Duration) []interval {
+	if candidate.duration() >= minimum {
+		return append(free, candidate)
+	}
+	return free
+}

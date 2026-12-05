@@ -1,0 +1,166 @@
+// Package calendar is the calendar connector of herrscher: the Google Calendar
+// kind, signed in with OAuth by the host, and the read operations calendars,
+// events and free on the calendars an instance exposes. herrscher gives them
+// their verbs, their self tools, the access of each agent, the journal and the
+// local files; this package owns the Google Calendar API alone.
+package calendar
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	operationCalendars = "calendars"
+	operationEvents    = "events"
+	operationFree      = "free"
+	paramAccount       = "account"
+	maxEventsBytes     = 4 << 20
+)
+
+type calendarListing struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Exposed bool   `json:"exposed"`
+}
+
+type freeSlot struct {
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Minutes int       `json:"minutes"`
+}
+
+// Connector declares the calendar connector.
+func Connector() *contracts.Connector {
+	return connectorWith(oauthClientID)
+}
+
+func connectorWith(clientID string) *contracts.Connector {
+	return contracts.NewConnector(Family, kinds(clientID), build,
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{accountParam()},
+		}, listCalendars).WithText(calendarsText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationEvents, Help: "calendar.op.events", Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{
+				accountParam(), fromParam(), toParam(), zoneParam(),
+			},
+			MaxDataBytes: maxEventsBytes,
+		}, listEvents).WithText(eventsText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationFree, Help: "calendar.op.free", Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{
+				accountParam(), fromParam(), toParam(), zoneParam(),
+				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
+			},
+		}, findFree).WithText(freeText),
+	)
+}
+
+func accountParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: contracts.ParamTarget, Required: true}
+}
+
+func fromParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramFrom, Help: "calendar.param.from", Role: contracts.ParamValue, Required: true}
+}
+
+func toParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramTo, Help: "calendar.param.to", Role: contracts.ParamValue, Required: true}
+}
+
+func zoneParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramZone, Help: "calendar.param.zone", Role: contracts.ParamValue}
+}
+
+func kinds(clientID string) []contracts.ConnectorKind {
+	return []contracts.ConnectorKind{
+		{
+			Name: kindGoogle, Help: "calendar.kind.google", SignIn: contracts.SignInOAuth,
+			Settings: []contracts.ConnectorSetting{
+				{Key: settingCalendars, Help: "calendar.setting.calendars"},
+			},
+			OAuth: contracts.OAuthEndpoint{
+				AuthURL:  googleAuthURL,
+				TokenURL: googleExchangeURL,
+				ClientID: clientID,
+				Scopes:   []string{calendarListScope, eventsScope},
+			},
+		},
+	}
+}
+
+func build(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+	exposed, err := parseCalendars(config.Settings.Get(settingCalendars))
+	if err != nil {
+		return nil, err
+	}
+	return newService(googleBase, secrets, exposed), nil
+}
+
+func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	entries, err := account.calendarList(ctx)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	listings := make([]calendarListing, 0, len(entries))
+	for _, entry := range entries {
+		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanTitle(entry.Summary), Exposed: account.sees(entry)})
+	}
+	return contracts.OperationOutput{Data: listings}, nil
+}
+
+func listEvents(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	win, err := readWindow(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	events, err := account.eventsOfExposed(ctx, win)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	sortEvents(events)
+	return contracts.OperationOutput{Data: publicEvents(events)}, nil
+}
+
+func findFree(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	win, err := readWindow(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	minimum, err := readMinutes(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	events, err := account.eventsOfExposed(ctx, win)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	windows := freeWindows(busyIntervals(events), win, minimum)
+	slots := make([]freeSlot, 0, len(windows))
+	for _, window := range windows {
+		slots = append(slots, freeSlot{
+			Start:   window.start.In(win.zone),
+			End:     window.end.In(win.zone),
+			Minutes: int(window.duration() / time.Minute),
+		})
+	}
+	return contracts.OperationOutput{Data: slots}, nil
+}
+
+func sortEvents(events []calendarEvent) {
+	slices.SortStableFunc(events, func(left, right calendarEvent) int {
+		return left.Start.Compare(right.Start)
+	})
+}
+
+func publicEvents(events []calendarEvent) []calendarEvent {
+	if events == nil {
+		return []calendarEvent{}
+	}
+	return events
+}

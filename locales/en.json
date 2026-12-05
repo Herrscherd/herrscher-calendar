@@ -1,0 +1,20 @@
+[
+  {"id": "calendar.op.calendars", "description": "Help of the operation calendar calendars", "other": "list the calendars of an account and whether they are exposed"},
+  {"id": "calendar.op.events", "description": "Help of the operation calendar events", "other": "list the events of the exposed calendars of an account in a window of 31 days at most"},
+  {"id": "calendar.op.free", "description": "Help of the operation calendar free", "other": "list the free windows of the exposed calendars of an account in a window of 31 days at most"},
+  {"id": "calendar.param.account", "description": "Help of the parameter account", "other": "the account, as calendar list names it"},
+  {"id": "calendar.param.from", "description": "Help of the parameter from", "other": "the start of the window, an RFC 3339 time such as 2027-03-01T09:00:00+01:00"},
+  {"id": "calendar.param.to", "description": "Help of the parameter to", "other": "the end of the window, an RFC 3339 time after from"},
+  {"id": "calendar.param.zone", "description": "Help of the parameter zone", "other": "the IANA time zone of the days, such as Europe/Paris, UTC by default"},
+  {"id": "calendar.param.minutes", "description": "Help of the parameter minutes", "other": "the shortest free window to list, in minutes, between 1 and 1440"},
+  {"id": "calendar.kind.google", "description": "Help of the kind google", "other": "Google Calendar, signed in with a browser"},
+  {"id": "calendar.setting.calendars", "description": "Help of the setting calendars", "other": "the calendars exposed, separated by commas, primary by default"},
+  {"id": "calendar.calendars.empty", "description": "Text when an account lists no calendar", "other": "no calendar"},
+  {"id": "calendar.calendars.exposed", "description": "Text of a calendar the account exposes", "other": "exposed"},
+  {"id": "calendar.calendars.hidden", "description": "Text of a calendar the account does not expose", "other": "hidden"},
+  {"id": "calendar.events.empty", "description": "Text when no event falls in the window", "other": "no event in this window"},
+  {"id": "calendar.events.all_day", "description": "Text of an all day event", "other": "all day"},
+  {"id": "calendar.events.untitled", "description": "Text of an event without a title", "other": "(no title)"},
+  {"id": "calendar.free.empty", "description": "Text when no free window is long enough", "other": "no free window long enough"},
+  {"id": "calendar.free.minutes", "description": "Length of a free window", "other": "{{.Minutes}} min"}
+]

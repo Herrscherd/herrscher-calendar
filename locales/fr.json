@@ -1,0 +1,20 @@
+[
+  {"id": "calendar.op.calendars", "description": "Aide de l'opération calendar calendars", "other": "lister les agendas d'un compte et dire lesquels sont exposés"},
+  {"id": "calendar.op.events", "description": "Aide de l'opération calendar events", "other": "lister les événements des agendas exposés d'un compte sur 31 jours au plus"},
+  {"id": "calendar.op.free", "description": "Aide de l'opération calendar free", "other": "lister les créneaux libres des agendas exposés d'un compte sur 31 jours au plus"},
+  {"id": "calendar.param.account", "description": "Aide du paramètre account", "other": "le compte, tel que calendar list le nomme"},
+  {"id": "calendar.param.from", "description": "Aide du paramètre from", "other": "le début de la fenêtre, une heure RFC 3339 comme 2027-03-01T09:00:00+01:00"},
+  {"id": "calendar.param.to", "description": "Aide du paramètre to", "other": "la fin de la fenêtre, une heure RFC 3339 après from"},
+  {"id": "calendar.param.zone", "description": "Aide du paramètre zone", "other": "le fuseau horaire IANA des journées, comme Europe/Paris, UTC par défaut"},
+  {"id": "calendar.param.minutes", "description": "Aide du paramètre minutes", "other": "la plus courte plage libre à lister, en minutes, entre 1 et 1440"},
+  {"id": "calendar.kind.google", "description": "Aide du type google", "other": "Google Agenda, connecté par le navigateur"},
+  {"id": "calendar.setting.calendars", "description": "Aide du réglage calendars", "other": "les agendas exposés, séparés par des virgules, primary par défaut"},
+  {"id": "calendar.calendars.empty", "description": "Texte quand un compte ne liste aucun agenda", "other": "aucun agenda"},
+  {"id": "calendar.calendars.exposed", "description": "Texte d'un agenda exposé par le compte", "other": "exposé"},
+  {"id": "calendar.calendars.hidden", "description": "Texte d'un agenda non exposé par le compte", "other": "masqué"},
+  {"id": "calendar.events.empty", "description": "Texte quand aucun événement ne tombe dans la fenêtre", "other": "aucun événement sur cette fenêtre"},
+  {"id": "calendar.events.all_day", "description": "Texte d'un événement sur la journée", "other": "journée entière"},
+  {"id": "calendar.events.untitled", "description": "Texte d'un événement sans titre", "other": "(sans titre)"},
+  {"id": "calendar.free.empty", "description": "Texte quand aucun créneau libre n'est assez long", "other": "aucun créneau libre assez long"},
+  {"id": "calendar.free.minutes", "description": "Durée d'un créneau libre", "other": "{{.Minutes}} min"}
+]
