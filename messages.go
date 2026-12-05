@@ -20,6 +20,7 @@ const (
 	keyZoneUnknown      = "calendar.error.zone_unknown"
 	keyMinutesInvalid   = "calendar.error.minutes_invalid"
 	keySettingInvalid   = "calendar.error.setting_invalid"
+	keyStateDirMissing  = "calendar.error.state_dir_missing"
 )
 
 type messageError struct {
@@ -62,6 +63,7 @@ func messageMappings() []messageMapping {
 		{ErrZoneUnknown, keyZoneUnknown},
 		{ErrMinutesInvalid, keyMinutesInvalid},
 		{ErrCalendarSetting, keySettingInvalid},
+		{ErrNoStateDir, keyStateDirMissing},
 	}
 }
 
@@ -85,6 +87,12 @@ func messaged(handler func(context.Context, *service, contracts.OperationCall) (
 	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		output, err := handler(ctx, account, call)
 		return output, withMessage(err)
+	}
+}
+
+func synced(handler func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
+		return withMessage(handler(ctx, config, secrets))
 	}
 }
 

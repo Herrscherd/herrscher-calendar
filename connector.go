@@ -78,7 +78,7 @@ func connectorWith() *contracts.Connector {
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    calendarSync.forget,
-		Sync:      calendarSync.sync,
+		Sync:      synced(calendarSync.sync),
 		SyncEvery: syncEvery,
 	})
 }

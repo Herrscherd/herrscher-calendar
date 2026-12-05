@@ -23,6 +23,7 @@
   {"id": "calendar.error.zone_unknown", "description": "Error text of the calendar connector", "other": "Le fuseau horaire n'est pas un nom IANA connu."},
   {"id": "calendar.error.minutes_invalid", "description": "Error text of the calendar connector", "other": "Les minutes doivent être un nombre entier entre 1 et 1440."},
   {"id": "calendar.error.setting_invalid", "description": "Error text of the calendar connector", "other": "Le réglage des agendas ne désigne aucun agenda utilisable."},
+  {"id": "calendar.error.state_dir_missing", "description": "Error text of the calendar connector", "other": "Le connecteur d'agenda n'a reçu aucun dossier d'état : l'hôte doit en fournir un pour garder sa copie."},
   {"id": "calendar.calendars.empty", "description": "Texte quand un compte ne liste aucun agenda", "other": "aucun agenda"},
   {"id": "calendar.calendars.exposed", "description": "Texte d'un agenda exposé par le compte", "other": "exposé"},
   {"id": "calendar.calendars.hidden", "description": "Texte d'un agenda non exposé par le compte", "other": "masqué"},

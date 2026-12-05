@@ -23,6 +23,7 @@
   {"id": "calendar.error.zone_unknown", "description": "Error text of the calendar connector", "other": "The time zone is not a known IANA name."},
   {"id": "calendar.error.minutes_invalid", "description": "Error text of the calendar connector", "other": "The minutes must be a whole number between 1 and 1440."},
   {"id": "calendar.error.setting_invalid", "description": "Error text of the calendar connector", "other": "The calendars setting names no usable calendar."},
+  {"id": "calendar.error.state_dir_missing", "description": "Error text of the calendar connector", "other": "The calendar connector was given no state directory: the host must provide one to keep its copy."},
   {"id": "calendar.calendars.empty", "description": "Text when an account lists no calendar", "other": "no calendar"},
   {"id": "calendar.calendars.exposed", "description": "Text of a calendar the account exposes", "other": "exposed"},
   {"id": "calendar.calendars.hidden", "description": "Text of a calendar the account does not expose", "other": "hidden"},

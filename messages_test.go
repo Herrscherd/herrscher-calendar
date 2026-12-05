@@ -78,3 +78,18 @@ func TestAnOperationReturnsItsErrorWithTheMessageKey(t *testing.T) {
 		t.Fatalf("err = %v, want the key %s", err, keyTooManyPages)
 	}
 }
+
+func TestAMissingStateDirNamesItsCatalogKey(t *testing.T) {
+	var keyed *messageError
+	if !errors.As(synced(func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+		return ErrNoStateDir
+	})(t.Context(), contracts.ConnectorConfig{}, nil), &keyed) {
+		t.Fatal("a sync without state directory carries no message key")
+	}
+	if keyed.MessageKey() != keyStateDirMissing {
+		t.Fatalf("key = %q, want %q", keyed.MessageKey(), keyStateDirMissing)
+	}
+	if !errors.Is(keyed, ErrNoStateDir) {
+		t.Fatal("the message error no longer wraps ErrNoStateDir")
+	}
+}

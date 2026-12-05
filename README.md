@@ -43,17 +43,20 @@ windows as complete.
 
 ## Local copy
 
-The periodic sync reads the next 31 days of each exposed calendar and writes a
-`snapshot.json` in the instance directory: events kept as Google sent them, the
-all day events as civil dates. Each read converts them in the zone of the
+The host runs the sync for each connected instance once at start and then every
+15 minutes, while the daemon runs. The sync reads the next 31 days of each
+exposed calendar and writes a `snapshot.json` in the instance directory: events
+kept as Google sent them, the all day events as civil dates. Each read converts them in the zone of the
 request, so a snapshot answer and a live answer for the same window are the same.
 The copy keeps at most 500 events; a longer window is stored incomplete and is
 never used. The sync writes atomically, with mode 0600 in a 0700 directory.
 
 `Forget` removes the instance directory and advances a generation counter kept
-next to it. A sync that was in flight when the instance was forgotten notices
-the new generation under the lock and writes nothing. `Holds` only reads whether
-the directory exists.
+next to it. The host does not forget an instance while its sync runs, and does
+not start a sync of an instance it no longer lists, so nothing is written after
+the forget. A sync that was in flight when the connector forgot the instance
+notices the new generation under the lock and writes nothing. `Holds` only reads
+whether the directory exists.
 
 ## Development
 
