@@ -353,7 +353,7 @@ func TestAChangedEventRefusedOnInviteIsTypedAsEventChanged(t *testing.T) {
 }
 
 func TestAQuotaRefusalIsTypedAsQuotaExceeded(t *testing.T) {
-	for _, reason := range quotaReasons {
+	for _, reason := range []string{"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded"} {
 		body := `{"error":{"errors":[{"domain":"usageLimits","reason":"` + reason + `"}]}}`
 		service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
 			if request.Method == http.MethodGet {

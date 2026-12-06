@@ -193,8 +193,6 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 
 const maxRefusalBytes = 64 << 10
 
-var quotaReasons = []string{"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded"}
-
 type refusal struct {
 	Error struct {
 		Errors []struct {
@@ -209,11 +207,19 @@ func refusedForbidden(body io.Reader) error {
 		return ErrAccessDenied
 	}
 	for _, detail := range refused.Error.Errors {
-		if slices.Contains(quotaReasons, detail.Reason) {
+		if isQuotaReason(detail.Reason) {
 			return ErrQuotaExceeded
 		}
 	}
 	return ErrAccessDenied
+}
+
+func isQuotaReason(reason string) bool {
+	switch reason {
+	case "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded":
+		return true
+	}
+	return false
 }
 
 func requestBody(payload any) (io.Reader, error) {
