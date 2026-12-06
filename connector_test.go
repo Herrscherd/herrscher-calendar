@@ -52,7 +52,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
 	if kind.OAuth.ClientID != "" || kind.OAuth.ClientIDSetting != settingClientID || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
 		t.Fatalf("oauth endpoint = %+v", kind.OAuth)
 	}
-	want := []string{calendarListScope, eventsScope}
+	want := []string{"https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"}
 	if !slices.Equal(kind.OAuth.Scopes, want) {
 		t.Fatalf("scopes = %q, want %q", kind.OAuth.Scopes, want)
 	}
@@ -162,4 +162,25 @@ func (k keptSecrets) Secret(_ context.Context, key string) (contracts.ConnectorS
 func (k keptSecrets) Replace(_ context.Context, key string, secret contracts.ConnectorSecret) error {
 	k[key] = secret.Reveal()
 	return nil
+}
+
+func TestTheCalendarOfCreateAndInviteIsAScopedPath(t *testing.T) {
+	for _, spec := range connectorWith().Operations() {
+		if spec.Name != operationCreate && spec.Name != operationInvite {
+			continue
+		}
+		param, found := paramNamed(spec.Params, paramCalendar)
+		if !found || param.Role != contracts.ParamScopedPath {
+			t.Errorf("operation %s: calendar param %+v, want a scoped path so the host refuses hidden calendars", spec.Name, param)
+		}
+	}
+}
+
+func paramNamed(params []contracts.OperationParam, name string) (contracts.OperationParam, bool) {
+	for _, param := range params {
+		if param.Name == name {
+			return param, true
+		}
+	}
+	return contracts.OperationParam{}, false
 }

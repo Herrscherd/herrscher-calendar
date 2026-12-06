@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -242,5 +243,86 @@ func TestTheInviteRequestNeverRepeatsTheToken(t *testing.T) {
 	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
 	if err == nil || strings.Contains(err.Error(), testToken) {
 		t.Fatalf("err = %v, want a refusal without the token", err)
+	}
+}
+
+func TestInviteKeepsTheFieldsOfTheAttendeesAlreadyThere(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com","displayName":"Ana","optional":true,"responseStatus":"accepted"}]}`)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	if _, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"marc@example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	patch := calls[len(calls)-1]
+	for _, kept := range []string{`"displayName":"Ana"`, `"optional":true`, `"responseStatus":"accepted"`} {
+		if !strings.Contains(patch.body, kept) {
+			t.Fatalf("patch body = %s, want the attendee already there with %s", patch.body, kept)
+		}
+	}
+}
+
+func TestInviteAcceptsFiftyAddressesAndRefusesFiftyOne(t *testing.T) {
+	addresses := func(count int) []string {
+		out := make([]string, 0, count)
+		for i := range count {
+			out = append(out, "guest"+strconv.Itoa(i)+"@example.com")
+		}
+		return out
+	}
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(maxInvitees))
+	if err != nil {
+		t.Fatalf("fifty addresses refused: %v", err)
+	}
+	if len(result.Invitees) != maxInvitees {
+		t.Fatalf("invitees = %d, want %d", len(result.Invitees), maxInvitees)
+	}
+	calls = nil
+	_, err = service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(maxInvitees+1))
+	if !errors.Is(err, ErrInviteeInvalid) {
+		t.Fatalf("fifty-one addresses: err = %v, want ErrInviteeInvalid", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("%d calls reached the service for fifty-one addresses", len(calls))
+	}
+}
+
+func TestAForbiddenCreateIsTypedAsAccessDenied(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"items":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusForbidden)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	if !errors.Is(err, ErrAccessDenied) {
+		t.Fatalf("err = %v, want ErrAccessDenied", err)
+	}
+}
+
+func TestAChangedEventRefusedOnInviteIsTypedAsConflict(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusConflict)
+	})
+	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 }

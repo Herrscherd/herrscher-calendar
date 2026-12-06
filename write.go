@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -30,8 +31,7 @@ var (
 )
 
 type attendee struct {
-	Email          string `json:"email"`
-	ResponseStatus string `json:"responseStatus,omitempty"`
+	Email string `json:"email"`
 }
 
 type writtenTime struct {
@@ -46,7 +46,7 @@ type newEvent struct {
 }
 
 type attendeesPatch struct {
-	Attendees []attendee `json:"attendees"`
+	Attendees []json.RawMessage `json:"attendees"`
 }
 
 type invitation struct {
@@ -104,8 +104,15 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	if err := s.get(ctx, endpoint, url.Values{}, &current); err != nil {
 		return invitation{}, err
 	}
-	merged, added := addAttendees(current.Attendees, addresses)
-	result := invitation{Calendar: calendar, Event: eventID, Invitees: attendeeEmails(merged), Added: added}
+	merged, added, err := addAttendees(current.Attendees, addresses)
+	if err != nil {
+		return invitation{}, err
+	}
+	invitees, err := attendeeEmails(merged)
+	if err != nil {
+		return invitation{}, err
+	}
+	result := invitation{Calendar: calendar, Event: eventID, Invitees: invitees, Added: added}
 	if !added {
 		return result, nil
 	}
@@ -157,25 +164,38 @@ func validEmail(address string) bool {
 		!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
 }
 
-func addAttendees(current []attendee, addresses []string) ([]attendee, bool) {
+func addAttendees(current []json.RawMessage, addresses []string) ([]json.RawMessage, bool, error) {
 	merged := slices.Clone(current)
+	known, err := attendeeEmails(current)
+	if err != nil {
+		return nil, false, err
+	}
 	added := false
 	for _, address := range addresses {
-		if slices.ContainsFunc(merged, func(known attendee) bool {
-			return strings.EqualFold(known.Email, address)
+		if slices.ContainsFunc(known, func(email string) bool {
+			return strings.EqualFold(email, address)
 		}) {
 			continue
 		}
-		merged = append(merged, attendee{Email: address})
+		raw, err := json.Marshal(attendee{Email: address})
+		if err != nil {
+			return nil, false, err
+		}
+		merged = append(merged, raw)
+		known = append(known, address)
 		added = true
 	}
-	return merged, added
+	return merged, added, nil
 }
 
-func attendeeEmails(attendees []attendee) []string {
+func attendeeEmails(attendees []json.RawMessage) ([]string, error) {
 	emails := make([]string, 0, len(attendees))
-	for _, known := range attendees {
+	for _, raw := range attendees {
+		var known attendee
+		if err := json.Unmarshal(raw, &known); err != nil {
+			return nil, ErrResponseInvalid
+		}
 		emails = append(emails, known.Email)
 	}
-	return emails
+	return emails, nil
 }

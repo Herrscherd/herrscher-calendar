@@ -38,6 +38,10 @@ var (
 	ErrResponseTooLarge = errors.New("the calendar service answered more than the call accepts")
 	// ErrResponseInvalid reports an answer of the calendar service that is not the JSON it should be.
 	ErrResponseInvalid = errors.New("the calendar service answered an unreadable event")
+	// ErrAccessDenied reports that the service refuses the operation on that calendar: it is read only or the rights are missing.
+	ErrAccessDenied = errors.New("the calendar service refuses this operation on that calendar")
+	// ErrConflict reports that the service refused a change made on an event it has since changed.
+	ErrConflict = errors.New("the calendar service refused the change because the event changed meanwhile")
 	// ErrCalendarHidden reports a call naming a calendar the instance does not expose.
 	ErrCalendarHidden = errors.New("the instance does not expose this calendar")
 	// ErrTooManyPages reports a listing the service still continues after the pages a call reads, so the answer would be partial.
@@ -91,13 +95,13 @@ type googleTime struct {
 }
 
 type googleEvent struct {
-	ID           string     `json:"id"`
-	Status       string     `json:"status"`
-	Summary      string     `json:"summary"`
-	Transparency string     `json:"transparency"`
-	Start        googleTime `json:"start"`
-	End          googleTime `json:"end"`
-	Attendees    []attendee `json:"attendees,omitempty"`
+	ID           string            `json:"id"`
+	Status       string            `json:"status"`
+	Summary      string            `json:"summary"`
+	Transparency string            `json:"transparency"`
+	Start        googleTime        `json:"start"`
+	End          googleTime        `json:"end"`
+	Attendees    []json.RawMessage `json:"attendees,omitempty"`
 }
 
 type eventsPage struct {
@@ -155,6 +159,10 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 		return ErrAccessRefused
 	case response.StatusCode == http.StatusNotFound:
 		return ErrNotFound
+	case response.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case response.StatusCode == http.StatusConflict:
+		return ErrConflict
 	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
 		return &ServiceError{Status: response.StatusCode}
 	}

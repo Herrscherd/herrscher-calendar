@@ -23,7 +23,10 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
 - `invite` adds invitees to an event of an exposed calendar and makes Google
   Calendar send them their invitations. It is an effect admin: only the
   operator runs it, never a session. Each address is checked before any call,
-  and an address already invited is not sent again.
+  and no call is made when every address is already on the event. Otherwise the
+  whole list of attendees is written back with the request asking Google
+  Calendar to send invitations, so Google may also send an update to the people
+  already on the event: the connector cannot limit that send to the new ones.
 
 Both `events` and `free` read Google Calendar live on every call. Only when
 Google Calendar cannot be reached do they fall back to the local copy kept by

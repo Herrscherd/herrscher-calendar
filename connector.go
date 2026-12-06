@@ -92,7 +92,7 @@ func connectorWith() *contracts.Connector {
 			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
 				accountParam(),
-				{Name: paramCalendar, Help: "calendar.param.calendar", Role: contracts.ParamValue, Required: true},
+				calendarParam(),
 				{Name: paramEvent, Help: "calendar.param.event", Role: contracts.ParamValue, Required: true},
 				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
 			},
@@ -228,7 +228,7 @@ func createEventCall(ctx context.Context, account *service, call contracts.Opera
 }
 
 func inviteCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	calendar, _ := call.Value(paramCalendar)
+	calendar := call.Path(paramCalendar).String()
 	event, _ := call.Value(paramEvent)
 	raw, _ := call.Value(paramEmails)
 	result, err := account.inviteAttendees(ctx, calendar, event, strings.Split(raw, ","))
