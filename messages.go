@@ -26,7 +26,8 @@ const (
 	keyTitleInvalid     = "calendar.error.title_invalid"
 	keyInviteeInvalid   = "calendar.error.invitee_invalid"
 	keyAccessDenied     = "calendar.error.access_denied"
-	keyConflict         = "calendar.error.conflict"
+	keyEventChanged     = "calendar.error.event_changed"
+	keyQuotaExceeded    = "calendar.error.quota_exceeded"
 )
 
 type messageError struct {
@@ -75,7 +76,8 @@ func messageMappings() []messageMapping {
 		{ErrTitleInvalid, keyTitleInvalid},
 		{ErrInviteeInvalid, keyInviteeInvalid},
 		{ErrAccessDenied, keyAccessDenied},
-		{ErrConflict, keyConflict},
+		{ErrEventChanged, keyEventChanged},
+		{ErrQuotaExceeded, keyQuotaExceeded},
 	}
 }
 

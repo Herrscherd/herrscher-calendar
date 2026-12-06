@@ -43,5 +43,6 @@
   {"id": "calendar.error.title_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "L'événement a besoin d'un titre."},
   {"id": "calendar.error.invitee_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "Les invités doivent être des adresses mail séparées par des virgules, cinquante au plus."},
   {"id": "calendar.error.access_denied", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda refuse cette opération sur cet agenda : il est en lecture seule, ou les droits manquent."},
-  {"id": "calendar.error.conflict", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé la modification parce que l'événement a changé entre-temps : relisez-le."}
+  {"id": "calendar.error.event_changed", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé la modification parce que l'événement a changé entre-temps : relisez-le."},
+  {"id": "calendar.error.quota_exceeded", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé l'appel parce que son quota de requêtes est épuisé : réessayez plus tard."}
 ]

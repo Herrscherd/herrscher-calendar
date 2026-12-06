@@ -82,7 +82,7 @@ func (s *service) createEvent(ctx context.Context, calendar, title string, win w
 	}
 	var created googleEvent
 	query := url.Values{"sendUpdates": {sendUpdatesNone}}
-	if err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, body, &created); err != nil {
+	if err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created); err != nil {
 		return calendarEvent{}, err
 	}
 	return convertEvent(rawEvent{Calendar: calendar, Event: created}, win.zone)
@@ -118,7 +118,7 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	}
 	var updated googleEvent
 	query := url.Values{"sendUpdates": {sendUpdatesAll}}
-	if err := s.call(ctx, http.MethodPatch, endpoint, query, attendeesPatch{Attendees: merge.attendees}, &updated); err != nil {
+	if err := s.call(ctx, http.MethodPatch, endpoint, query, current.Etag, attendeesPatch{Attendees: merge.attendees}, &updated); err != nil {
 		return invitation{}, err
 	}
 	return result, nil

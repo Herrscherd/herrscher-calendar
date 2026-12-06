@@ -10,10 +10,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
 type recordedCall struct {
 	method string
+	path   string
 	query  string
 	body   string
 }
@@ -25,7 +28,7 @@ func recordCalls(t *testing.T, calls *[]recordedCall, answer func(writer http.Re
 		if err != nil {
 			t.Errorf("read body: %v", err)
 		}
-		*calls = append(*calls, recordedCall{method: request.Method, query: request.URL.RawQuery, body: string(body)})
+		*calls = append(*calls, recordedCall{method: request.Method, path: request.URL.Path, query: request.URL.RawQuery, body: string(body)})
 		answer(writer, request)
 	})
 }
@@ -313,16 +316,138 @@ func TestAForbiddenCreateIsTypedAsAccessDenied(t *testing.T) {
 	}
 }
 
-func TestAChangedEventRefusedOnInviteIsTypedAsConflict(t *testing.T) {
+func TestInviteSendsTheEtagItReadAndIsAcceptedWhenTheEventIsUnchanged(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","etag":"\"v1\"","attendees":[]}`)
+			return
+		}
+		if request.Header.Get("If-Match") != `"v1"` {
+			writer.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	if _, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"}); err != nil {
+		t.Fatalf("err = %v, want the invitation accepted", err)
+	}
+}
+
+func TestAChangedEventRefusedOnInviteIsTypedAsEventChanged(t *testing.T) {
 	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","etag":"\"v1\"","attendees":[]}`)
+			return
+		}
+		if request.Header.Get("If-Match") != `"v2"` {
+			writer.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if !errors.Is(err, ErrEventChanged) {
+		t.Fatalf("err = %v, want ErrEventChanged when the etag read no longer matches", err)
+	}
+}
+
+func TestAQuotaRefusalIsTypedAsQuotaExceeded(t *testing.T) {
+	for _, reason := range quotaReasons {
+		body := `{"error":{"errors":[{"domain":"usageLimits","reason":"` + reason + `"}]}}`
+		service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+			if request.Method == http.MethodGet {
+				reply(t, writer, `{"items":[]}`)
+				return
+			}
+			writer.WriteHeader(http.StatusForbidden)
+			reply(t, writer, body)
+		})
+		_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+		if !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("reason %s: err = %v, want ErrQuotaExceeded", reason, err)
+		}
+	}
+}
+
+func TestAForbiddenRefusalWithAnotherReasonIsTypedAsAccessDenied(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"items":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusForbidden)
+		reply(t, writer, `{"error":{"errors":[{"domain":"calendar","reason":"insufficientPermissions"}]}}`)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	if !errors.Is(err, ErrAccessDenied) || errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("err = %v, want ErrAccessDenied and not a quota", err)
+	}
+}
+
+func TestTheInviteHandlerTakesItsCalendarFromThePath(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
 			reply(t, writer, `{"id":"ev1","attendees":[]}`)
 			return
 		}
-		writer.WriteHeader(http.StatusConflict)
+		reply(t, writer, `{"id":"ev1"}`)
 	})
-	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("err = %v, want ErrConflict", err)
+	calendar, err := contracts.ParseScopedPath(primaryCalendar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := contracts.OperationCall{
+		Paths:  map[string]contracts.ScopedPath{paramCalendar: calendar},
+		Values: map[string]string{paramEvent: "ev1", paramEmails: "ana@example.com"},
+	}
+	if _, err := inviteCall(context.Background(), service, call); err != nil {
+		t.Fatalf("invite refused: %v", err)
+	}
+	patch := calls[len(calls)-1]
+	if patch.method != http.MethodPatch || patch.path != "/calendars/primary/events/ev1" {
+		t.Fatalf("invite call = %s %s, want PATCH of the event in the calendar named by the path", patch.method, patch.path)
+	}
+}
+
+func TestInviteAddsOneAttendeeForAddressesThatDifferOnlyByCase(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"Ana@example.com", "ana@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Invitees) != 1 {
+		t.Fatalf("invitees = %v, want one attendee", result.Invitees)
+	}
+	patch := calls[len(calls)-1]
+	if strings.Count(patch.body, `"email"`) != 1 {
+		t.Fatalf("patch body = %s, want a single attendee", patch.body)
+	}
+}
+
+func TestInviteSkipsAnAddressAlreadyInvitedUnderAnotherCase(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
+	})
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ANA@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Added {
+		t.Fatalf("result says an invitation was added for an invitee already there: %+v", result)
+	}
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			t.Fatalf("a %s reached the service for an invitee already there", call.method)
+		}
 	}
 }

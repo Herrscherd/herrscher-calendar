@@ -43,5 +43,6 @@
   {"id": "calendar.error.title_invalid", "description": "Error text of the calendar connector", "other": "The event needs a title."},
   {"id": "calendar.error.invitee_invalid", "description": "Error text of the calendar connector", "other": "The invitees must be email addresses separated by commas, fifty at most."},
   {"id": "calendar.error.access_denied", "description": "Error text of the calendar connector", "other": "Google Calendar refuses this operation on that calendar: it is read only, or the rights are missing."},
-  {"id": "calendar.error.conflict", "description": "Error text of the calendar connector", "other": "Google Calendar refused the change because the event changed meanwhile: read it again."}
+  {"id": "calendar.error.event_changed", "description": "Error text of the calendar connector", "other": "Google Calendar refused the change because the event changed meanwhile: read it again."},
+  {"id": "calendar.error.quota_exceeded", "description": "Error text of the calendar connector", "other": "Google Calendar refused the call because its request quota is spent: try again later."}
 ]
