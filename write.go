@@ -164,22 +164,21 @@ func validEmail(address string) bool {
 		!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
 }
 
-func addAttendees(current []json.RawMessage, addresses []string) ([]json.RawMessage, bool, error) {
-	merged := slices.Clone(current)
+func addAttendees(current []json.RawMessage, addresses []string) (merged []json.RawMessage, added bool, err error) {
+	merged = slices.Clone(current)
 	known, err := attendeeEmails(current)
 	if err != nil {
 		return nil, false, err
 	}
-	added := false
 	for _, address := range addresses {
 		if slices.ContainsFunc(known, func(email string) bool {
 			return strings.EqualFold(email, address)
 		}) {
 			continue
 		}
-		raw, err := json.Marshal(attendee{Email: address})
-		if err != nil {
-			return nil, false, err
+		raw, marshalErr := json.Marshal(attendee{Email: address})
+		if marshalErr != nil {
+			return nil, false, marshalErr
 		}
 		merged = append(merged, raw)
 		known = append(known, address)
