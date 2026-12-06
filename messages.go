@@ -28,6 +28,7 @@ const (
 	keyAccessDenied     = "calendar.error.access_denied"
 	keyEventChanged     = "calendar.error.event_changed"
 	keyQuotaExceeded    = "calendar.error.quota_exceeded"
+	keyEventUnversioned = "calendar.error.event_unversioned"
 )
 
 type messageError struct {
@@ -78,6 +79,7 @@ func messageMappings() []messageMapping {
 		{ErrAccessDenied, keyAccessDenied},
 		{ErrEventChanged, keyEventChanged},
 		{ErrQuotaExceeded, keyQuotaExceeded},
+		{ErrEventUnversioned, keyEventUnversioned},
 	}
 }
 

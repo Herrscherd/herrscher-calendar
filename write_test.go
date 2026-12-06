@@ -158,10 +158,10 @@ func TestInviteAddsTheAttendeesAndSendsTheInvitations(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
+			reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com", "marc@example.org"})
 	if err != nil {
@@ -182,7 +182,7 @@ func TestInviteAddsTheAttendeesAndSendsTheInvitations(t *testing.T) {
 func TestInviteSkipsTheWriteWhenEveryoneIsAlreadyInvited(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
-		reply(t, writer, `{"id":"ev1","attendees":[{"email":"Ana@example.com"}]}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[{"email":"Ana@example.com"}]}`)
 	})
 	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
 	if err != nil {
@@ -253,10 +253,10 @@ func TestInviteKeepsTheFieldsOfTheAttendeesAlreadyThere(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com","displayName":"Ana","optional":true,"responseStatus":"accepted"}]}`)
+			reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[{"email":"ana@example.com","displayName":"Ana","optional":true,"responseStatus":"accepted"}]}`)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	if _, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"marc@example.org"}); err != nil {
 		t.Fatal(err)
@@ -280,10 +280,10 @@ func TestInviteAcceptsFiftyAddressesAndRefusesFiftyOne(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[]}`)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(maxInvitees))
 	if err != nil {
@@ -327,7 +327,7 @@ func TestInviteSendsTheEtagItReadAndIsAcceptedWhenTheEventIsUnchanged(t *testing
 			writer.WriteHeader(http.StatusPreconditionFailed)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	if _, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"}); err != nil {
 		t.Fatalf("err = %v, want the invitation accepted", err)
@@ -344,7 +344,7 @@ func TestAChangedEventRefusedOnInviteIsTypedAsEventChanged(t *testing.T) {
 			writer.WriteHeader(http.StatusPreconditionFailed)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
 	if !errors.Is(err, ErrEventChanged) {
@@ -389,10 +389,10 @@ func TestTheInviteHandlerTakesItsCalendarFromThePath(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[]}`)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	calendar, err := contracts.ParseScopedPath(primaryCalendar)
 	if err != nil {
@@ -415,10 +415,10 @@ func TestInviteAddsOneAttendeeForAddressesThatDifferOnlyByCase(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"id":"ev1","attendees":[]}`)
+			reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[]}`)
 			return
 		}
-		reply(t, writer, `{"id":"ev1"}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
 	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"Ana@example.com", "ana@example.com"})
 	if err != nil {
@@ -436,7 +436,7 @@ func TestInviteAddsOneAttendeeForAddressesThatDifferOnlyByCase(t *testing.T) {
 func TestInviteSkipsAnAddressAlreadyInvitedUnderAnotherCase(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
-		reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
+		reply(t, writer, `{"etag":"\"v1\"","id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
 	})
 	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ANA@example.com"})
 	if err != nil {
@@ -448,6 +448,22 @@ func TestInviteSkipsAnAddressAlreadyInvitedUnderAnotherCase(t *testing.T) {
 	for _, call := range calls {
 		if call.method != http.MethodGet {
 			t.Fatalf("a %s reached the service for an invitee already there", call.method)
+		}
+	}
+}
+
+func TestInviteRefusesAnEventWithoutItsVersionBeforeAnyPatch(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		reply(t, writer, `{"id":"ev1","attendees":[]}`)
+	})
+	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if !errors.Is(err, ErrEventUnversioned) {
+		t.Fatalf("err = %v, want ErrEventUnversioned", err)
+	}
+	for _, call := range calls {
+		if call.method == http.MethodPatch {
+			t.Fatalf("a PATCH went out without an etag: %+v", call)
 		}
 	}
 }

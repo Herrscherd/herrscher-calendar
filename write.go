@@ -28,6 +28,8 @@ var (
 	ErrTitleInvalid = errors.New("the event needs a title")
 	// ErrInviteeInvalid reports an invitation whose addresses are not a list of email addresses.
 	ErrInviteeInvalid = errors.New("the invitees must be email addresses separated by commas, fifty at most")
+	// ErrEventUnversioned reports an event the service sent without the version a change needs, so nothing is written.
+	ErrEventUnversioned = errors.New("the calendar service sent the event without the version needed to change it")
 )
 
 type attendee struct {
@@ -103,6 +105,9 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	current, err := s.fetchEvent(ctx, endpoint)
 	if err != nil {
 		return invitation{}, err
+	}
+	if current.Etag == "" {
+		return invitation{}, ErrEventUnversioned
 	}
 	merge, err := addAttendees(current.Attendees, addresses)
 	if err != nil {
