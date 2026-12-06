@@ -101,24 +101,24 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	}
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(eventID)
 	var current googleEvent
-	if err := s.get(ctx, endpoint, url.Values{}, &current); err != nil {
+	if err = s.get(ctx, endpoint, url.Values{}, &current); err != nil {
 		return invitation{}, err
 	}
-	merged, added, err := addAttendees(current.Attendees, addresses)
+	merge, err := addAttendees(current.Attendees, addresses)
 	if err != nil {
 		return invitation{}, err
 	}
-	invitees, err := attendeeEmails(merged)
+	invitees, err := attendeeEmails(merge.attendees)
 	if err != nil {
 		return invitation{}, err
 	}
-	result := invitation{Calendar: calendar, Event: eventID, Invitees: invitees, Added: added}
-	if !added {
+	result := invitation{Calendar: calendar, Event: eventID, Invitees: invitees, Added: merge.added}
+	if !merge.added {
 		return result, nil
 	}
 	var updated googleEvent
 	query := url.Values{"sendUpdates": {sendUpdatesAll}}
-	if err := s.call(ctx, http.MethodPatch, endpoint, query, attendeesPatch{Attendees: merged}, &updated); err != nil {
+	if err := s.call(ctx, http.MethodPatch, endpoint, query, attendeesPatch{Attendees: merge.attendees}, &updated); err != nil {
 		return invitation{}, err
 	}
 	return result, nil
@@ -164,11 +164,16 @@ func validEmail(address string) bool {
 		!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
 }
 
-func addAttendees(current []json.RawMessage, addresses []string) (merged []json.RawMessage, added bool, err error) {
-	merged = slices.Clone(current)
+type attendeeMerge struct {
+	attendees []json.RawMessage
+	added     bool
+}
+
+func addAttendees(current []json.RawMessage, addresses []string) (attendeeMerge, error) {
+	merged := attendeeMerge{attendees: slices.Clone(current)}
 	known, err := attendeeEmails(current)
 	if err != nil {
-		return nil, false, err
+		return attendeeMerge{}, err
 	}
 	for _, address := range addresses {
 		if slices.ContainsFunc(known, func(email string) bool {
@@ -178,13 +183,13 @@ func addAttendees(current []json.RawMessage, addresses []string) (merged []json.
 		}
 		raw, marshalErr := json.Marshal(attendee{Email: address})
 		if marshalErr != nil {
-			return nil, false, marshalErr
+			return attendeeMerge{}, marshalErr
 		}
-		merged = append(merged, raw)
+		merged.attendees = append(merged.attendees, raw)
 		known = append(known, address)
-		added = true
+		merged.added = true
 	}
-	return merged, added, nil
+	return merged, nil
 }
 
 func attendeeEmails(attendees []json.RawMessage) ([]string, error) {
