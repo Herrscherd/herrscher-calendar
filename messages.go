@@ -21,6 +21,10 @@ const (
 	keyMinutesInvalid   = "calendar.error.minutes_invalid"
 	keySettingInvalid   = "calendar.error.setting_invalid"
 	keyStateDirMissing  = "calendar.error.state_dir_missing"
+	keyNotFound         = "calendar.error.not_found"
+	keyEventConflict    = "calendar.error.event_conflict"
+	keyTitleInvalid     = "calendar.error.title_invalid"
+	keyInviteeInvalid   = "calendar.error.invitee_invalid"
 )
 
 type messageError struct {
@@ -64,6 +68,10 @@ func messageMappings() []messageMapping {
 		{ErrMinutesInvalid, keyMinutesInvalid},
 		{ErrCalendarSetting, keySettingInvalid},
 		{ErrNoStateDir, keyStateDirMissing},
+		{ErrNotFound, keyNotFound},
+		{ErrEventConflict, keyEventConflict},
+		{ErrTitleInvalid, keyTitleInvalid},
+		{ErrInviteeInvalid, keyInviteeInvalid},
 	}
 }
 

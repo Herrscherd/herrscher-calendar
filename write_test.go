@@ -1,0 +1,246 @@
+package calendar
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type recordedCall struct {
+	method string
+	query  string
+	body   string
+}
+
+func recordCalls(t *testing.T, calls *[]recordedCall, answer func(writer http.ResponseWriter, request *http.Request)) *service {
+	t.Helper()
+	return serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		*calls = append(*calls, recordedCall{method: request.Method, query: request.URL.RawQuery, body: string(body)})
+		answer(writer, request)
+	})
+}
+
+func eventJSON(id string, start, end time.Time) string {
+	return `{"id":"` + id + `","status":"confirmed","summary":"Existing","start":{"dateTime":"` +
+		start.Format(time.RFC3339) + `"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"}}`
+}
+
+func TestCreateWritesTheEventWithoutInvitee(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"items":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusOK)
+		reply(t, writer, eventJSON("created1", testWindow(t).from, testWindow(t).to))
+	})
+	win := testWindow(t)
+	created, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID != "created1" {
+		t.Fatalf("ID = %q", created.ID)
+	}
+	post := calls[len(calls)-1]
+	if post.method != http.MethodPost || !strings.Contains(post.query, "sendUpdates=none") {
+		t.Fatalf("create call = %s ?%s, want POST with sendUpdates=none", post.method, post.query)
+	}
+	if strings.Contains(post.body, "attendees") {
+		t.Fatalf("create body names invitees: %s", post.body)
+	}
+	if !strings.Contains(post.body, `"summary":"Point projet"`) {
+		t.Fatalf("create body lacks the title: %s", post.body)
+	}
+}
+
+func TestCreateRefusesATimeAnotherEventTakes(t *testing.T) {
+	var posts atomic.Int32
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		win := testWindow(t)
+		reply(t, writer, `{"items":[`+eventJSON("busy1", win.from.Add(30*time.Minute), win.from.Add(90*time.Minute))+`]}`)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	if !errors.Is(err, ErrEventConflict) {
+		t.Fatalf("err = %v, want ErrEventConflict", err)
+	}
+	if posts.Load() != 0 {
+		t.Fatalf("a conflicting event was written %d times", posts.Load())
+	}
+}
+
+func TestCreateAllowsATimeAFreeEventTakes(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			win := testWindow(t)
+			transparent := strings.Replace(eventJSON("free1", win.from, win.to), `"status":"confirmed"`, `"status":"confirmed","transparency":"transparent"`, 1)
+			reply(t, writer, `{"items":[`+transparent+`]}`)
+			return
+		}
+		reply(t, writer, eventJSON("created2", testWindow(t).from, testWindow(t).to))
+	})
+	if _, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateRefusesAnEmptyTitleWithoutCallingTheService(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{"items":[]}`)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, " \u0007 ", testWindow(t))
+	if !errors.Is(err, ErrTitleInvalid) {
+		t.Fatalf("err = %v, want ErrTitleInvalid", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("%d calls reached the service", len(calls))
+	}
+}
+
+func TestCreateOnAHiddenCalendarIsRefused(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{"items":[]}`)
+	})
+	_, err := service.createEvent(context.Background(), "other@example.com", "Point", testWindow(t))
+	if !errors.Is(err, ErrCalendarHidden) {
+		t.Fatalf("err = %v, want ErrCalendarHidden", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("%d calls reached the service", len(calls))
+	}
+}
+
+func TestAMissingCalendarIsReportedAsNotFound(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusNotFound)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestARefusedTokenOnWriteAsksForANewSignIn(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"items":[]}`)
+			return
+		}
+		writer.WriteHeader(http.StatusUnauthorized)
+	})
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	if !errors.Is(err, ErrAccessRefused) {
+		t.Fatalf("err = %v, want ErrAccessRefused", err)
+	}
+}
+
+func TestInviteAddsTheAttendeesAndSendsTheInvitations(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, `{"id":"ev1","attendees":[{"email":"ana@example.com"}]}`)
+			return
+		}
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com", "marc@example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Added || len(result.Invitees) != 2 {
+		t.Fatalf("result = %+v", result)
+	}
+	patch := calls[len(calls)-1]
+	if patch.method != http.MethodPatch || !strings.Contains(patch.query, "sendUpdates=all") {
+		t.Fatalf("invite call = %s ?%s, want PATCH with sendUpdates=all", patch.method, patch.query)
+	}
+	if !strings.Contains(patch.body, "marc@example.org") || !strings.Contains(patch.body, "ana@example.com") {
+		t.Fatalf("patch body = %s, want both attendees", patch.body)
+	}
+}
+
+func TestInviteSkipsTheWriteWhenEveryoneIsAlreadyInvited(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{"id":"ev1","attendees":[{"email":"Ana@example.com"}]}`)
+	})
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Added {
+		t.Fatalf("result says an invitation was added: %+v", result)
+	}
+	for _, call := range calls {
+		if call.method != http.MethodGet {
+			t.Fatalf("a %s reached the service for nothing", call.method)
+		}
+	}
+}
+
+func TestInviteRefusesMalformedAddressesWithoutCallingTheService(t *testing.T) {
+	for _, bad := range []string{"", "pas-une-adresse", "a@b", "a b@example.com", "a@@example.com", "@example.com"} {
+		var calls []recordedCall
+		service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+			reply(t, writer, `{}`)
+		})
+		_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{bad})
+		if !errors.Is(err, ErrInviteeInvalid) {
+			t.Fatalf("address %q: err = %v, want ErrInviteeInvalid", bad, err)
+		}
+		if len(calls) != 0 {
+			t.Fatalf("address %q reached the service", bad)
+		}
+	}
+}
+
+func TestInviteOnAHiddenCalendarIsRefused(t *testing.T) {
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{}`)
+	})
+	_, err := service.inviteAttendees(context.Background(), "other@example.com", "ev1", []string{"ana@example.com"})
+	if !errors.Is(err, ErrCalendarHidden) {
+		t.Fatalf("err = %v, want ErrCalendarHidden", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("%d calls reached the service", len(calls))
+	}
+}
+
+func TestInviteOnAnUnknownEventIsNotFound(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusNotFound)
+	})
+	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "gone", []string{"ana@example.com"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTheInviteRequestNeverRepeatsTheToken(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusForbidden)
+		reply(t, writer, "leaked "+testToken)
+	})
+	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if err == nil || strings.Contains(err.Error(), testToken) {
+		t.Fatalf("err = %v, want a refusal without the token", err)
+	}
+}

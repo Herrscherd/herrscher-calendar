@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -96,6 +97,7 @@ type googleEvent struct {
 	Transparency string     `json:"transparency"`
 	Start        googleTime `json:"start"`
 	End          googleTime `json:"end"`
+	Attendees    []attendee `json:"attendees,omitempty"`
 }
 
 type eventsPage struct {
@@ -119,17 +121,28 @@ type calendarEvent struct {
 	AllDay       bool      `json:"all_day"`
 }
 
-func (s *service) get(ctx context.Context, endpoint string, query url.Values, out any) (err error) {
+func (s *service) get(ctx context.Context, endpoint string, query url.Values, out any) error {
+	return s.call(ctx, http.MethodGet, endpoint, query, nil, out)
+}
+
+func (s *service) call(ctx context.Context, method, endpoint string, query url.Values, payload, out any) (err error) {
 	token, err := s.secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+endpoint+"?"+query.Encode(), http.NoBody)
+	sent, err := requestBody(payload)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, method, s.base+endpoint+"?"+query.Encode(), sent)
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+token.Reveal())
 	request.Header.Set("Accept", "application/json")
+	if payload != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	response, err := s.client.Do(request)
 	if err != nil {
 		return ErrServiceUnreachable
@@ -140,7 +153,9 @@ func (s *service) get(ctx context.Context, endpoint string, query url.Values, ou
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return ErrAccessRefused
-	case response.StatusCode != http.StatusOK:
+	case response.StatusCode == http.StatusNotFound:
+		return ErrNotFound
+	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
 		return &ServiceError{Status: response.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
@@ -154,6 +169,21 @@ func (s *service) get(ctx context.Context, endpoint string, query url.Values, ou
 		return ErrResponseInvalid
 	}
 	return nil
+}
+
+func requestBody(payload any) (io.Reader, error) {
+	if payload == nil {
+		return http.NoBody, nil
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(encoded), nil
+}
+
+func calendarEventsPath(calendar string) string {
+	return "/calendars/" + url.PathEscape(calendar) + "/events"
 }
 
 func (s *service) calendarList(ctx context.Context) ([]calendarEntry, error) {
@@ -192,7 +222,7 @@ func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([
 		if token != "" {
 			query.Set("pageToken", token)
 		}
-		if err := s.get(ctx, "/calendars/"+url.PathEscape(calendar)+"/events", query, &page); err != nil {
+		if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
 			return nil, err
 		}
 		for index := range page.Items {

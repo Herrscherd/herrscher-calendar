@@ -19,7 +19,7 @@ const (
 	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleExchangeURL = "https://oauth2.googleapis.com/token"
 	calendarListScope = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
-	eventsScope       = "https://www.googleapis.com/auth/calendar.events.readonly"
+	eventsScope       = "https://www.googleapis.com/auth/calendar.events"
 )
 
 // ErrCalendarSetting reports a calendars setting that names no usable calendar.

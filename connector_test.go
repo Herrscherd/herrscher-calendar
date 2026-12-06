@@ -18,18 +18,29 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 	}
 }
 
-func TestTheConnectorOnlyReadsAndNeverWrites(t *testing.T) {
+func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
+	effects := map[string]contracts.Effect{}
 	for _, spec := range connectorWith().Operations() {
-		if spec.Effect != contracts.EffectRead {
-			t.Errorf("operation %s has effect %v, want read: the calendar connector creates nothing", spec.Name, spec.Effect)
-		}
+		effects[spec.Name] = spec.Effect
 	}
-	if got := len(connectorWith().Operations()); got != 3 {
-		t.Errorf("operations = %d, want 3 read operations", got)
+	want := map[string]contracts.Effect{
+		operationCalendars: contracts.EffectRead,
+		operationEvents:    contracts.EffectRead,
+		operationFree:      contracts.EffectRead,
+		operationCreate:    contracts.EffectWrite,
+		operationInvite:    contracts.EffectAdmin,
+	}
+	if len(effects) != len(want) {
+		t.Fatalf("operations = %v, want %v", effects, want)
+	}
+	for name, effect := range want {
+		if effects[name] != effect {
+			t.Errorf("operation %s has effect %v, want %v", name, effects[name], effect)
+		}
 	}
 }
 
-func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
+func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
 	kinds := connectorWith().Kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGoogle {
 		t.Fatalf("kinds = %+v, want the single kind google", kinds)

@@ -31,5 +31,15 @@
   {"id": "calendar.events.all_day", "description": "Texte d'un événement sur la journée", "other": "journée entière"},
   {"id": "calendar.events.untitled", "description": "Texte d'un événement sans titre", "other": "(sans titre)"},
   {"id": "calendar.free.empty", "description": "Texte quand aucun créneau libre n'est assez long", "other": "aucun créneau libre assez long"},
-  {"id": "calendar.free.minutes", "description": "Durée d'un créneau libre", "other": "{{.Minutes}} min"}
+  {"id": "calendar.free.minutes", "description": "Durée d'un créneau libre", "other": "{{.Minutes}} min"},
+  {"id": "calendar.op.create", "description": "Aide de l'opération calendar create", "other": "créer un événement dans un calendrier exposé d'un compte, sans invité ; demande l'accord de l'opérateur à chaque fois"},
+  {"id": "calendar.op.invite", "description": "Aide de l'opération calendar invite", "other": "ajouter des invités à un événement d'un calendrier exposé ; réservé à l'opérateur, envoie les invitations"},
+  {"id": "calendar.param.calendar", "description": "Aide du paramètre calendar", "other": "le calendrier exposé, par son identifiant tel que calendar list le montre"},
+  {"id": "calendar.param.title", "description": "Aide du paramètre title", "other": "le titre de l'événement"},
+  {"id": "calendar.param.event", "description": "Aide du paramètre event", "other": "l'identifiant de l'événement auquel inviter des personnes"},
+  {"id": "calendar.param.emails", "description": "Aide du paramètre emails", "other": "les adresses mail à inviter, séparées par des virgules, cinquante au plus"},
+  {"id": "calendar.error.not_found", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda ne trouve pas ce calendrier ou cet événement."},
+  {"id": "calendar.error.event_conflict", "description": "Texte d'erreur du connecteur agenda", "other": "Un autre événement de ce calendrier occupe déjà ce créneau."},
+  {"id": "calendar.error.title_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "L'événement a besoin d'un titre."},
+  {"id": "calendar.error.invitee_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "Les invités doivent être des adresses mail séparées par des virgules, cinquante au plus."}
 ]
