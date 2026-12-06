@@ -19,7 +19,7 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 }
 
 func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
-	effects := map[string]contracts.Effect{}
+	effects := make(map[string]contracts.Effect)
 	for _, spec := range connectorWith().Operations() {
 		effects[spec.Name] = spec.Effect
 	}
