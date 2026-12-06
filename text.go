@@ -1,0 +1,120 @@
+package calendar
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+//go:embed locales
+var localeFS embed.FS
+
+type localeRoot struct{}
+
+func (localeRoot) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	file, err := localeFS.Open(path.Join("locales", name))
+	if err != nil {
+		return nil, fmt.Errorf("calendar locales: %w", err)
+	}
+	return file, nil
+}
+
+func calendarsText(view contracts.TextView) (string, error) {
+	var listings []calendarListing
+	if err := json.Unmarshal(view.Data, &listings); err != nil {
+		return "", err
+	}
+	if len(listings) == 0 {
+		return view.Text("calendar.calendars.empty", nil), nil
+	}
+	lines := make([]string, 0, len(listings))
+	for _, listing := range listings {
+		state := view.Text("calendar.calendars.hidden", nil)
+		if listing.Exposed {
+			state = view.Text("calendar.calendars.exposed", nil)
+		}
+		lines = append(lines, strings.Join([]string{listing.Name, listing.ID, state}, "  "))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func eventsText(view contracts.TextView) (string, error) {
+	var events []calendarEvent
+	if err := json.Unmarshal(view.Data, &events); err != nil {
+		return "", err
+	}
+	notice, err := snapshotNotice(view)
+	if err != nil {
+		return "", err
+	}
+	if len(events) == 0 {
+		return withNotice(notice, view.Text("calendar.events.empty", nil)), nil
+	}
+	lines := make([]string, 0, len(events))
+	for index := range events {
+		lines = append(lines, eventLine(view, &events[index]))
+	}
+	return withNotice(notice, strings.Join(lines, "\n")), nil
+}
+
+func eventLine(view contracts.TextView, event *calendarEvent) string {
+	title := event.Title
+	if title == "" {
+		title = view.Text("calendar.events.untitled", nil)
+	}
+	when := event.Start.Format(time.RFC3339) + "  " + event.End.Format(time.RFC3339)
+	if event.AllDay {
+		when += "  " + view.Text("calendar.events.all_day", nil)
+	}
+	return strings.Join([]string{when, title, event.Calendar}, "  ")
+}
+
+func freeText(view contracts.TextView) (string, error) {
+	var slots []freeSlot
+	if err := json.Unmarshal(view.Data, &slots); err != nil {
+		return "", err
+	}
+	notice, err := snapshotNotice(view)
+	if err != nil {
+		return "", err
+	}
+	if len(slots) == 0 {
+		return withNotice(notice, view.Text("calendar.free.empty", nil)), nil
+	}
+	lines := make([]string, 0, len(slots))
+	for _, slot := range slots {
+		length := view.Text("calendar.free.minutes", map[string]any{"Minutes": slot.Minutes})
+		lines = append(lines, strings.Join([]string{slot.Start.Format(time.RFC3339), slot.End.Format(time.RFC3339), length}, "  "))
+	}
+	return withNotice(notice, strings.Join(lines, "\n")), nil
+}
+
+func snapshotNotice(view contracts.TextView) (string, error) {
+	if len(view.Meta) == 0 {
+		return "", nil
+	}
+	var meta readMeta
+	if err := json.Unmarshal(view.Meta, &meta); err != nil {
+		return "", err
+	}
+	if meta.Source != sourceSnapshot {
+		return "", nil
+	}
+	return view.Text("calendar.data.snapshot", map[string]any{"SyncedAt": meta.SyncedAt.Format(time.RFC3339)}), nil
+}
+
+func withNotice(notice, body string) string {
+	if notice == "" {
+		return body
+	}
+	return notice + "\n" + body
+}

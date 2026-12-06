@@ -1,0 +1,315 @@
+package calendar
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	googleBase              = "https://www.googleapis.com/calendar/v3"
+	maxResponseBytes        = 4 << 20
+	pageSize                = 250
+	maxPages                = 20
+	requestTimeout          = 20 * time.Second
+	allDayLayout            = "2006-01-02"
+	statusCancelled         = "cancelled"
+	transparencyTransparent = "transparent"
+	maxTitleRunes           = 200
+)
+
+var (
+	// ErrAccessRefused reports that the service refused the access token: the operator signs in again.
+	ErrAccessRefused = errors.New("the calendar service refused the access: sign in again")
+	// ErrServiceUnreachable reports that the calendar service could not be reached.
+	ErrServiceUnreachable = errors.New("the calendar service could not be reached")
+	// ErrResponseTooLarge reports an answer of the calendar service above the size a call accepts.
+	ErrResponseTooLarge = errors.New("the calendar service answered more than the call accepts")
+	// ErrResponseInvalid reports an answer of the calendar service that is not the JSON it should be.
+	ErrResponseInvalid = errors.New("the calendar service answered an unreadable event")
+	// ErrCalendarHidden reports a call naming a calendar the instance does not expose.
+	ErrCalendarHidden = errors.New("the instance does not expose this calendar")
+	// ErrTooManyPages reports a listing the service still continues after the pages a call reads, so the answer would be partial.
+	ErrTooManyPages = errors.New("the calendar service has more pages than a call reads")
+)
+
+// ServiceError reports a status of the calendar service other than success or a refused token.
+type ServiceError struct {
+	Status int
+}
+
+func (e *ServiceError) Error() string {
+	return "the calendar service answered " + strconv.Itoa(e.Status)
+}
+
+type service struct {
+	base    string
+	client  *http.Client
+	secrets contracts.ConnectorSecrets
+	exposed []string
+	state   string
+}
+
+func newService(base string, secrets contracts.ConnectorSecrets, exposed []string) *service {
+	return &service{
+		base:    base,
+		client:  &http.Client{Timeout: requestTimeout, CheckRedirect: refuseRedirect},
+		secrets: secrets,
+		exposed: exposed,
+	}
+}
+
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+type calendarEntry struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+	Primary bool   `json:"primary"`
+}
+
+type calendarListPage struct {
+	Items         []calendarEntry `json:"items"`
+	NextPageToken string          `json:"nextPageToken"`
+}
+
+type googleTime struct {
+	DateTime string `json:"dateTime"`
+	Date     string `json:"date"`
+}
+
+type googleEvent struct {
+	ID           string     `json:"id"`
+	Status       string     `json:"status"`
+	Summary      string     `json:"summary"`
+	Transparency string     `json:"transparency"`
+	Start        googleTime `json:"start"`
+	End          googleTime `json:"end"`
+}
+
+type eventsPage struct {
+	Items         []googleEvent `json:"items"`
+	NextPageToken string        `json:"nextPageToken"`
+}
+
+type rawEvent struct {
+	Calendar string      `json:"calendar"`
+	Event    googleEvent `json:"event"`
+}
+
+type calendarEvent struct {
+	Calendar     string    `json:"calendar"`
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Status       string    `json:"-"`
+	Transparency string    `json:"-"`
+	Start        time.Time `json:"start"`
+	End          time.Time `json:"end"`
+	AllDay       bool      `json:"all_day"`
+}
+
+func (s *service) get(ctx context.Context, endpoint string, query url.Values, out any) (err error) {
+	token, err := s.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+endpoint+"?"+query.Encode(), http.NoBody)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+token.Reveal())
+	request.Header.Set("Accept", "application/json")
+	response, err := s.client.Do(request)
+	if err != nil {
+		return ErrServiceUnreachable
+	}
+	defer func() {
+		err = errors.Join(err, response.Body.Close())
+	}()
+	switch {
+	case response.StatusCode == http.StatusUnauthorized:
+		return ErrAccessRefused
+	case response.StatusCode != http.StatusOK:
+		return &ServiceError{Status: response.StatusCode}
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil {
+		return ErrServiceUnreachable
+	}
+	if len(body) > maxResponseBytes {
+		return ErrResponseTooLarge
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return ErrResponseInvalid
+	}
+	return nil
+}
+
+func (s *service) calendarList(ctx context.Context) ([]calendarEntry, error) {
+	var entries []calendarEntry
+	token := ""
+	for range maxPages {
+		var page calendarListPage
+		query := url.Values{"maxResults": {strconv.Itoa(pageSize)}}
+		if token != "" {
+			query.Set("pageToken", token)
+		}
+		if err := s.get(ctx, "/users/me/calendarList", query, &page); err != nil {
+			return nil, err
+		}
+		entries = append(entries, page.Items...)
+		if page.NextPageToken == "" {
+			return entries, nil
+		}
+		token = page.NextPageToken
+	}
+	return nil, ErrTooManyPages
+}
+
+func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([]rawEvent, error) {
+	var raws []rawEvent
+	token := ""
+	for range maxPages {
+		var page eventsPage
+		query := url.Values{
+			"timeMin":      {win.from.Format(time.RFC3339)},
+			"timeMax":      {win.to.Format(time.RFC3339)},
+			"singleEvents": {"true"},
+			"orderBy":      {"startTime"},
+			"maxResults":   {strconv.Itoa(pageSize)},
+		}
+		if token != "" {
+			query.Set("pageToken", token)
+		}
+		if err := s.get(ctx, "/calendars/"+url.PathEscape(calendar)+"/events", query, &page); err != nil {
+			return nil, err
+		}
+		for index := range page.Items {
+			raws = append(raws, rawEvent{Calendar: calendar, Event: page.Items[index]})
+		}
+		if page.NextPageToken == "" {
+			return raws, nil
+		}
+		token = page.NextPageToken
+	}
+	return nil, ErrTooManyPages
+}
+
+func (s *service) events(ctx context.Context, calendar string, win window) ([]calendarEvent, error) {
+	raws, err := s.rawEvents(ctx, calendar, win)
+	if err != nil {
+		return nil, err
+	}
+	return convertRaws(raws, win.zone)
+}
+
+func convertRaws(raws []rawEvent, zone *time.Location) ([]calendarEvent, error) {
+	events := make([]calendarEvent, 0, len(raws))
+	for index := range raws {
+		event, err := convertEvent(raws[index], zone)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}
+
+func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
+	start, allDay, err := eventInstant(raw.Event.Start, zone)
+	if err != nil {
+		return calendarEvent{}, err
+	}
+	end, _, err := eventInstant(raw.Event.End, zone)
+	if err != nil {
+		return calendarEvent{}, err
+	}
+	return calendarEvent{
+		Calendar:     raw.Calendar,
+		ID:           raw.Event.ID,
+		Title:        cleanTitle(raw.Event.Summary),
+		Status:       raw.Event.Status,
+		Transparency: raw.Event.Transparency,
+		Start:        start.In(zone),
+		End:          end.In(zone),
+		AllDay:       allDay,
+	}, nil
+}
+
+func eventInstant(moment googleTime, zone *time.Location) (time.Time, bool, error) {
+	if moment.DateTime != "" {
+		instant, err := time.Parse(time.RFC3339, moment.DateTime)
+		if err != nil {
+			return time.Time{}, false, ErrResponseInvalid
+		}
+		return instant, false, nil
+	}
+	if moment.Date != "" {
+		day, err := time.ParseInLocation(allDayLayout, moment.Date, zone)
+		if err != nil {
+			return time.Time{}, false, ErrResponseInvalid
+		}
+		return day, true, nil
+	}
+	return time.Time{}, false, ErrResponseInvalid
+}
+
+func cleanTitle(raw string) string {
+	kept := make([]rune, 0, maxTitleRunes)
+	for _, char := range raw {
+		if unicode.IsControl(char) {
+			continue
+		}
+		if len(kept) == maxTitleRunes {
+			break
+		}
+		kept = append(kept, char)
+	}
+	return strings.ToValidUTF8(string(kept), "")
+}
+
+func (s *service) exposedCalendars() []string {
+	return slices.Clone(s.exposed)
+}
+
+func (s *service) sees(entry calendarEntry) bool {
+	if slices.Contains(s.exposed, entry.ID) {
+		return true
+	}
+	return entry.Primary && slices.Contains(s.exposed, primaryCalendar)
+}
+
+func (s *service) eventsOfExposed(ctx context.Context, win window) ([]calendarEvent, error) {
+	var all []calendarEvent
+	for _, calendar := range s.exposed {
+		events, err := s.events(ctx, calendar, win)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, events...)
+	}
+	return all, nil
+}
+
+func (s *service) rawEventsOfExposed(ctx context.Context, win window) ([]rawEvent, error) {
+	var all []rawEvent
+	for _, calendar := range s.exposed {
+		raws, err := s.rawEvents(ctx, calendar, win)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, raws...)
+	}
+	return all, nil
+}
