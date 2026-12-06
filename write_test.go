@@ -454,7 +454,7 @@ func TestInviteSkipsAnAddressAlreadyInvitedUnderAnotherCase(t *testing.T) {
 
 func TestInviteRefusesAnEventWithoutItsVersionBeforeAnyPatch(t *testing.T) {
 	var calls []recordedCall
-	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
 		reply(t, writer, `{"id":"ev1","attendees":[]}`)
 	})
 	_, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", []string{"ana@example.com"})
