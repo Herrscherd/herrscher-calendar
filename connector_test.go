@@ -18,6 +18,13 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 	}
 }
 
+func TestTheConnectorDeclaresProposalsAndItsAgenda(t *testing.T) {
+	connector := connectorWith()
+	if !connector.Declares(contracts.CapabilityPropose) || !connector.Declares(contracts.CapabilityAgenda) {
+		t.Fatal("the calendar connector does not declare propose and agenda")
+	}
+}
+
 func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
 	effects := make(map[string]contracts.Effect)
 	for _, spec := range connectorWith().Operations() {
