@@ -129,6 +129,12 @@ func (s *service) get(ctx context.Context, endpoint string, query url.Values, ou
 	return s.call(ctx, http.MethodGet, endpoint, query, nil, out)
 }
 
+func (s *service) fetchEvent(ctx context.Context, endpoint string) (googleEvent, error) {
+	var event googleEvent
+	err := s.get(ctx, endpoint, url.Values{}, &event)
+	return event, err
+}
+
 func (s *service) call(ctx context.Context, method, endpoint string, query url.Values, payload, out any) (err error) {
 	token, err := s.secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {

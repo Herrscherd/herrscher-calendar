@@ -100,8 +100,8 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 		return invitation{}, err
 	}
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(eventID)
-	var current googleEvent
-	if err = s.get(ctx, endpoint, url.Values{}, &current); err != nil {
+	current, err := s.fetchEvent(ctx, endpoint)
+	if err != nil {
 		return invitation{}, err
 	}
 	merge, err := addAttendees(current.Attendees, addresses)
