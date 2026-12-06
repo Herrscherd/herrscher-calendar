@@ -4,6 +4,7 @@ package calendar
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -13,7 +14,13 @@ const (
 	operationCalendars = "calendars"
 	operationEvents    = "events"
 	operationFree      = "free"
+	operationCreate    = "create"
+	operationInvite    = "invite"
 	paramAccount       = "account"
+	paramCalendar      = "calendar"
+	paramEvent         = "event"
+	paramEmails        = "emails"
+	paramTitle         = "title"
 	maxEventsBytes     = 4 << 20
 )
 
@@ -75,6 +82,21 @@ func connectorWith() *contracts.Connector {
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
 		}, messaged(findFree)).WithText(freeText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationCreate, Help: "calendar.op.create", Effect: contracts.EffectWrite,
+			Params: []contracts.OperationParam{
+				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
+			},
+		}, messaged(createEventCall)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				accountParam(),
+				calendarParam(),
+				{Name: paramEvent, Help: "calendar.param.event", Role: contracts.ParamValue, Required: true},
+				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
+			},
+		}, messaged(inviteCall)),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    calendarSync.forget,
@@ -97,6 +119,14 @@ func toParam() contracts.OperationParam {
 
 func zoneParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramZone, Help: "calendar.param.zone", Role: contracts.ParamValue}
+}
+
+func calendarParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: contracts.ParamScopedPath, Required: true}
+}
+
+func titleParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramTitle, Help: "calendar.param.title", Role: contracts.ParamValue, Required: true}
 }
 
 func kinds() []contracts.ConnectorKind {
@@ -182,6 +212,30 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 		})
 	}
 	return contracts.OperationOutput{Data: slots, Meta: reading.meta()}, nil
+}
+
+func createEventCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	win, err := readWindow(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	title, _ := call.Value(paramTitle)
+	created, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: created}, nil
+}
+
+func inviteCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	calendar := call.Path(paramCalendar).String()
+	event, _ := call.Value(paramEvent)
+	raw, _ := call.Value(paramEmails)
+	result, err := account.inviteAttendees(ctx, calendar, event, strings.Split(raw, ","))
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: result}, nil
 }
 
 func sortEvents(events []calendarEvent) {

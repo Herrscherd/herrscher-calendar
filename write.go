@@ -1,0 +1,210 @@
+package calendar
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const (
+	sendUpdatesNone = "none"
+	sendUpdatesAll  = "all"
+	maxInvitees     = 50
+	maxEmailBytes   = 254
+)
+
+var (
+	// ErrNotFound reports a call naming a calendar or an event the service does not have.
+	ErrNotFound = errors.New("the Google Calendar service does not find that calendar or event")
+	// ErrEventConflict reports an event whose time another event of the same calendar already takes.
+	ErrEventConflict = errors.New("another event of that calendar takes that time")
+	// ErrTitleInvalid reports an event without a title once control characters are removed.
+	ErrTitleInvalid = errors.New("the event needs a title")
+	// ErrInviteeInvalid reports an invitation whose addresses are not a list of email addresses.
+	ErrInviteeInvalid = errors.New("the invitees must be email addresses separated by commas, fifty at most")
+	// ErrEventUnversioned reports an event the service sent without the version a change needs, so nothing is written.
+	ErrEventUnversioned = errors.New("the calendar service sent the event without the version needed to change it")
+)
+
+type attendee struct {
+	Email string `json:"email"`
+}
+
+type writtenTime struct {
+	DateTime string `json:"dateTime"`
+	TimeZone string `json:"timeZone,omitempty"`
+}
+
+type newEvent struct {
+	Summary string      `json:"summary"`
+	Start   writtenTime `json:"start"`
+	End     writtenTime `json:"end"`
+}
+
+type attendeesPatch struct {
+	Attendees []json.RawMessage `json:"attendees"`
+}
+
+type invitation struct {
+	Calendar string   `json:"calendar"`
+	Event    string   `json:"event"`
+	Invitees []string `json:"invitees"`
+	Added    bool     `json:"added"`
+}
+
+func (s *service) exposes(calendar string) bool {
+	return slices.Contains(s.exposed, calendar)
+}
+
+func (s *service) createEvent(ctx context.Context, calendar, title string, win window) (calendarEvent, error) {
+	if !s.exposes(calendar) {
+		return calendarEvent{}, ErrCalendarHidden
+	}
+	summary := strings.TrimSpace(cleanTitle(title))
+	if summary == "" {
+		return calendarEvent{}, ErrTitleInvalid
+	}
+	busy, err := s.events(ctx, calendar, win)
+	if err != nil {
+		return calendarEvent{}, err
+	}
+	if overlapsBusy(busy, win) {
+		return calendarEvent{}, ErrEventConflict
+	}
+	body := newEvent{
+		Summary: summary,
+		Start:   writtenTime{DateTime: win.from.Format(time.RFC3339), TimeZone: win.zone.String()},
+		End:     writtenTime{DateTime: win.to.Format(time.RFC3339), TimeZone: win.zone.String()},
+	}
+	var created googleEvent
+	query := url.Values{"sendUpdates": {sendUpdatesNone}}
+	if err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created); err != nil {
+		return calendarEvent{}, err
+	}
+	return convertEvent(rawEvent{Calendar: calendar, Event: created}, win.zone)
+}
+
+func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string, emails []string) (invitation, error) {
+	if !s.exposes(calendar) {
+		return invitation{}, ErrCalendarHidden
+	}
+	if eventID == "" {
+		return invitation{}, ErrNotFound
+	}
+	addresses, err := parseInvitees(emails)
+	if err != nil {
+		return invitation{}, err
+	}
+	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(eventID)
+	current, err := s.fetchEvent(ctx, endpoint)
+	if err != nil {
+		return invitation{}, err
+	}
+	if current.Etag == "" {
+		return invitation{}, ErrEventUnversioned
+	}
+	merge, err := addAttendees(current.Attendees, addresses)
+	if err != nil {
+		return invitation{}, err
+	}
+	invitees, err := attendeeEmails(merge.attendees)
+	if err != nil {
+		return invitation{}, err
+	}
+	result := invitation{Calendar: calendar, Event: eventID, Invitees: invitees, Added: merge.added}
+	if !merge.added {
+		return result, nil
+	}
+	var updated googleEvent
+	query := url.Values{"sendUpdates": {sendUpdatesAll}}
+	if err := s.call(ctx, http.MethodPatch, endpoint, query, current.Etag, attendeesPatch{Attendees: merge.attendees}, &updated); err != nil {
+		return invitation{}, err
+	}
+	return result, nil
+}
+
+func overlapsBusy(events []calendarEvent, win window) bool {
+	for _, busy := range busyIntervals(events) {
+		if busy.start.Before(win.to) && win.from.Before(busy.end) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseInvitees(raw []string) ([]string, error) {
+	if len(raw) == 0 || len(raw) > maxInvitees {
+		return nil, ErrInviteeInvalid
+	}
+	addresses := make([]string, 0, len(raw))
+	for _, candidate := range raw {
+		address := strings.TrimSpace(candidate)
+		if !validEmail(address) {
+			return nil, ErrInviteeInvalid
+		}
+		if !slices.Contains(addresses, address) {
+			addresses = append(addresses, address)
+		}
+	}
+	return addresses, nil
+}
+
+func validEmail(address string) bool {
+	if address == "" || len(address) > maxEmailBytes {
+		return false
+	}
+	if strings.ContainsFunc(address, func(char rune) bool {
+		return unicode.IsSpace(char) || unicode.IsControl(char)
+	}) {
+		return false
+	}
+	local, domain, found := strings.Cut(address, "@")
+	return found && local != "" && strings.Contains(domain, ".") && !strings.Contains(domain, "@") &&
+		!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+}
+
+type attendeeMerge struct {
+	attendees []json.RawMessage
+	added     bool
+}
+
+func addAttendees(current []json.RawMessage, addresses []string) (attendeeMerge, error) {
+	merged := attendeeMerge{attendees: slices.Clone(current)}
+	known, err := attendeeEmails(current)
+	if err != nil {
+		return attendeeMerge{}, err
+	}
+	for _, address := range addresses {
+		if slices.ContainsFunc(known, func(email string) bool {
+			return strings.EqualFold(email, address)
+		}) {
+			continue
+		}
+		raw, marshalErr := json.Marshal(attendee{Email: address})
+		if marshalErr != nil {
+			return attendeeMerge{}, marshalErr
+		}
+		merged.attendees = append(merged.attendees, raw)
+		known = append(known, address)
+		merged.added = true
+	}
+	return merged, nil
+}
+
+func attendeeEmails(attendees []json.RawMessage) ([]string, error) {
+	emails := make([]string, 0, len(attendees))
+	for _, raw := range attendees {
+		var known attendee
+		if err := json.Unmarshal(raw, &known); err != nil {
+			return nil, ErrResponseInvalid
+		}
+		emails = append(emails, known.Email)
+	}
+	return emails, nil
+}

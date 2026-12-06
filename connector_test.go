@@ -18,18 +18,29 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 	}
 }
 
-func TestTheConnectorOnlyReadsAndNeverWrites(t *testing.T) {
+func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
+	effects := make(map[string]contracts.Effect)
 	for _, spec := range connectorWith().Operations() {
-		if spec.Effect != contracts.EffectRead {
-			t.Errorf("operation %s has effect %v, want read: the calendar connector creates nothing", spec.Name, spec.Effect)
-		}
+		effects[spec.Name] = spec.Effect
 	}
-	if got := len(connectorWith().Operations()); got != 3 {
-		t.Errorf("operations = %d, want 3 read operations", got)
+	want := map[string]contracts.Effect{
+		operationCalendars: contracts.EffectRead,
+		operationEvents:    contracts.EffectRead,
+		operationFree:      contracts.EffectRead,
+		operationCreate:    contracts.EffectWrite,
+		operationInvite:    contracts.EffectAdmin,
+	}
+	if len(effects) != len(want) {
+		t.Fatalf("operations = %v, want %v", effects, want)
+	}
+	for name, effect := range want {
+		if effects[name] != effect {
+			t.Errorf("operation %s has effect %v, want %v", name, effects[name], effect)
+		}
 	}
 }
 
-func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
+func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
 	kinds := connectorWith().Kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGoogle {
 		t.Fatalf("kinds = %+v, want the single kind google", kinds)
@@ -41,7 +52,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheReadOnlyScopes(t *testing.T) {
 	if kind.OAuth.ClientID != "" || kind.OAuth.ClientIDSetting != settingClientID || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
 		t.Fatalf("oauth endpoint = %+v", kind.OAuth)
 	}
-	want := []string{calendarListScope, eventsScope}
+	want := []string{"https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events"}
 	if !slices.Equal(kind.OAuth.Scopes, want) {
 		t.Fatalf("scopes = %q, want %q", kind.OAuth.Scopes, want)
 	}
@@ -151,4 +162,25 @@ func (k keptSecrets) Secret(_ context.Context, key string) (contracts.ConnectorS
 func (k keptSecrets) Replace(_ context.Context, key string, secret contracts.ConnectorSecret) error {
 	k[key] = secret.Reveal()
 	return nil
+}
+
+func TestTheCalendarOfCreateAndInviteIsAScopedPath(t *testing.T) {
+	for _, spec := range connectorWith().Operations() {
+		if spec.Name != operationCreate && spec.Name != operationInvite {
+			continue
+		}
+		param, found := paramNamed(spec.Params, paramCalendar)
+		if !found || param.Role != contracts.ParamScopedPath {
+			t.Errorf("operation %s: calendar param %+v, want a scoped path so the host refuses hidden calendars", spec.Name, param)
+		}
+	}
+}
+
+func paramNamed(params []contracts.OperationParam, name string) (contracts.OperationParam, bool) {
+	for _, param := range params {
+		if param.Name == name {
+			return param, true
+		}
+	}
+	return contracts.OperationParam{}, false
 }

@@ -19,6 +19,7 @@ func TestEveryTypedErrorKeepsItsCauseAndNamesACatalogKey(t *testing.T) {
 		ErrAccessRefused, ErrServiceUnreachable, ErrResponseTooLarge, ErrResponseInvalid,
 		ErrTooManyPages, ErrCalendarHidden, ErrWindowInvalid, ErrWindowTooLong,
 		ErrZoneUnknown, ErrMinutesInvalid, ErrCalendarSetting,
+		ErrNotFound, ErrEventConflict, ErrTitleInvalid, ErrInviteeInvalid, ErrAccessDenied, ErrEventChanged, ErrQuotaExceeded, ErrEventUnversioned,
 	}
 	catalog := catalogKeys(t, "en.json")
 	for _, cause := range causes {

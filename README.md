@@ -16,6 +16,21 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   most, in the zone asked for.
 - `free` lists the free windows of at least the minutes asked for, in the same
   window.
+- `create` writes an event in one exposed calendar. It is an effect write: the
+  host asks the operator each time. The event never has invitees: the call
+  sends no invitation, and the request asks Google Calendar to send none. A
+  time that another event of the calendar already takes, in the events read
+  just before the write, is refused. No guard stops a concurrent write: two
+  creations on the same time can both pass.
+- `invite` adds invitees to an event of an exposed calendar and makes Google
+  Calendar send them their invitations. It is an effect admin: only the
+  operator runs it, never a session. Each address is checked before any call,
+  and no call is made when every address is already on the event. An event
+  that Google Calendar sends without its version is refused before any write.
+  Otherwise the whole list of attendees is written back with the request asking
+  Google Calendar to send invitations, so Google may also send an update to the
+  people already on the event: the connector cannot limit that send to the new
+  ones.
 
 Both `events` and `free` read Google Calendar live on every call. Only when
 Google Calendar cannot be reached do they fall back to the local copy kept by
@@ -27,9 +42,10 @@ as current.
 
 ## Access
 
-The OAuth flow asks for two read-only scopes, `calendar.calendarlist.readonly`
-and `calendar.events.readonly`. The access token travels only in the
-`Authorization` header. Redirects are refused and each answer is read up to
+The OAuth flow asks for two scopes, `calendar.calendarlist.readonly`, which only
+lists the calendars, and `calendar.events`, which reads the events and writes
+them. The full `calendar` scope is never asked. The access token travels only
+in the `Authorization` header. Redirects are refused and each answer is read up to
 4 MiB. Titles are cleaned of control characters and capped at 200 characters.
 The OAuth client ID is a required setting of the instance, never a value built
 into the connector.
