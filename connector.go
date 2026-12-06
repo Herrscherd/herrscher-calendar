@@ -102,7 +102,7 @@ func connectorWith() *contracts.Connector {
 		Forget:    calendarSync.forget,
 		Sync:      synced(calendarSync.sync),
 		SyncEvery: syncEvery,
-	})
+	}).WithCapabilities(contracts.CapabilityPropose, contracts.CapabilityAgenda)
 }
 
 func accountParam() contracts.OperationParam {
