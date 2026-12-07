@@ -18,10 +18,22 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 	}
 }
 
-func TestTheConnectorDeclaresProposalsAndItsAgenda(t *testing.T) {
-	connector := connectorWith()
-	if !connector.Declares(contracts.CapabilityPropose) || !connector.Declares(contracts.CapabilityAgenda) {
-		t.Fatal("the calendar connector does not declare propose and agenda")
+func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
+	specs := make(map[string]contracts.OperationSpec)
+	for _, spec := range connectorWith().Operations() {
+		specs[spec.Name] = spec
+	}
+	for _, name := range []string{operationEvents, operationFree} {
+		window := specs[name].Occupations
+		if window == nil || window.From != paramFrom || window.To != paramTo {
+			t.Errorf("operation %s occupations = %+v, want the window from and to", name, window)
+		}
+	}
+	if !specs[operationCreate].Proposable {
+		t.Error("operation create is not proposable")
+	}
+	if specs[operationInvite].Proposable {
+		t.Error("operation invite is proposable")
 	}
 }
 

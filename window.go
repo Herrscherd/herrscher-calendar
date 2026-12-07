@@ -26,6 +26,8 @@ var (
 	ErrWindowTooLong = errors.New("the window is longer than 31 days")
 	// ErrZoneUnknown reports a time zone name the host's time zone database does not know.
 	ErrZoneUnknown = errors.New("the time zone is not a known IANA name")
+	// ErrOccupationsCapped reports a free answer refused because the host listed too many of its occupations to tell which times are free.
+	ErrOccupationsCapped = errors.New("the host lists too many occupations in this window to tell its free windows")
 	// ErrMinutesInvalid reports a duration that is not a whole number of minutes between 1 and a day.
 	ErrMinutesInvalid = errors.New("the minutes must be a whole number between 1 and 1440")
 )

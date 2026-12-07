@@ -13,15 +13,23 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
 - `calendars` lists the calendars of an account and says which ones the
   instance exposes.
 - `events` lists the events of the exposed calendars in a window of 31 days at
-  most, in the zone asked for.
+  most, in the zone asked for, followed by the scheduled runs the host keeps in
+  that window. A scheduled run has the origin `schedule`, a start and no end,
+  and the events of Google Calendar have the origin `calendar`. When the host
+  lists fewer scheduled runs than the window holds, the answer says so.
 - `free` lists the free windows of at least the minutes asked for, in the same
-  window.
-- `create` writes an event in one exposed calendar. It is an effect write: the
-  host asks the operator each time. The event never has invitees: the call
-  sends no invitation, and the request asks Google Calendar to send none. A
-  time that another event of the calendar already takes, in the events read
-  just before the write, is refused. No guard stops a concurrent write: two
-  creations on the same time can both pass.
+  window. The scheduled runs of the host take one minute each in the busy
+  times. When the host lists too many of them to tell which times are free, the
+  call is refused with `ErrOccupationsCapped` instead of giving a free window
+  that may be taken.
+- `create` writes an event in one exposed calendar. It is an effect write and
+  proposable: an agent may propose a call, and the operator keeps or ignores
+  it. The event never has invitees: the call sends no invitation, and the
+  request asks Google Calendar to send none. An event of the calendar already
+  there with the same title and start is kept without a write, and the answer
+  says so. A time that another event of the calendar takes, in the events read
+  just before the write, is refused with `ErrEventConflict`. No guard stops a
+  concurrent write: two creations on the same time can both pass.
 - `invite` adds invitees to an event of an exposed calendar and makes Google
   Calendar send them their invitations. It is an effect admin: only the
   operator runs it, never a session. Each address is checked before any call,
@@ -31,6 +39,10 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   Google Calendar to send invitations, so Google may also send an update to the
   people already on the event: the connector cannot limit that send to the new
   ones.
+
+The host gives `events` and `free` their scheduled runs through the
+`Occupations` window of their declaration (`from` and `to`), so this connector
+never reads the host's schedule itself.
 
 Both `events` and `free` read Google Calendar live on every call. Only when
 Google Calendar cannot be reached do they fall back to the local copy kept by

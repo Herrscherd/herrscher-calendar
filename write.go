@@ -51,6 +51,11 @@ type attendeesPatch struct {
 	Attendees []json.RawMessage `json:"attendees"`
 }
 
+type creation struct {
+	Event calendarEvent `json:"event"`
+	Kept  bool          `json:"kept"`
+}
+
 type invitation struct {
 	Calendar string   `json:"calendar"`
 	Event    string   `json:"event"`
@@ -62,32 +67,51 @@ func (s *service) exposes(calendar string) bool {
 	return slices.Contains(s.exposed, calendar)
 }
 
-func (s *service) createEvent(ctx context.Context, calendar, title string, win window) (calendarEvent, error) {
+func (s *service) createEvent(ctx context.Context, calendar, title string, win window) (creation, error) {
 	if !s.exposes(calendar) {
-		return calendarEvent{}, ErrCalendarHidden
+		return creation{}, ErrCalendarHidden
 	}
 	summary := strings.TrimSpace(cleanTitle(title))
 	if summary == "" {
-		return calendarEvent{}, ErrTitleInvalid
+		return creation{}, ErrTitleInvalid
 	}
 	busy, err := s.events(ctx, calendar, win)
 	if err != nil {
-		return calendarEvent{}, err
+		return creation{}, err
+	}
+	if existing, found := sameEvent(busy, summary, win.from); found {
+		return creation{Event: existing, Kept: true}, nil
 	}
 	if overlapsBusy(busy, win) {
-		return calendarEvent{}, ErrEventConflict
+		return creation{}, ErrEventConflict
 	}
 	body := newEvent{
 		Summary: summary,
 		Start:   writtenTime{DateTime: win.from.Format(time.RFC3339), TimeZone: win.zone.String()},
 		End:     writtenTime{DateTime: win.to.Format(time.RFC3339), TimeZone: win.zone.String()},
 	}
+	created, err := s.insertEvent(ctx, calendar, body)
+	if err != nil {
+		return creation{}, err
+	}
+	event, err := convertEvent(rawEvent{Calendar: calendar, Event: created}, win.zone)
+	return creation{Event: event}, err
+}
+
+func (s *service) insertEvent(ctx context.Context, calendar string, body newEvent) (googleEvent, error) {
 	var created googleEvent
 	query := url.Values{"sendUpdates": {sendUpdatesNone}}
-	if err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created); err != nil {
-		return calendarEvent{}, err
+	err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created)
+	return created, err
+}
+
+func sameEvent(events []calendarEvent, title string, start time.Time) (calendarEvent, bool) {
+	for index := range events {
+		if events[index].Title == title && events[index].Start.Equal(start) {
+			return events[index], true
+		}
 	}
-	return convertEvent(rawEvent{Calendar: calendar, Event: created}, win.zone)
+	return calendarEvent{}, false
 }
 
 func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string, emails []string) (invitation, error) {

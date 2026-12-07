@@ -45,5 +45,10 @@
   {"id": "calendar.error.access_denied", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda refuse cette opération sur cet agenda : il est en lecture seule, ou les droits manquent."},
   {"id": "calendar.error.event_changed", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé la modification parce que l'événement a changé entre-temps : relisez-le."},
   {"id": "calendar.error.quota_exceeded", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé l'appel parce que son quota de requêtes est épuisé : réessayez plus tard."},
-  {"id": "calendar.error.event_unversioned", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a envoyé l'événement sans la version nécessaire pour le modifier : aucune invitation n'a été envoyée."}
+  {"id": "calendar.error.event_unversioned", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a envoyé l'événement sans la version nécessaire pour le modifier : aucune invitation n'a été envoyée."},
+  {"id": "calendar.origin.schedule", "description": "Texte d'une occupation que l'hôte garde pour une tâche planifiée", "other": "tâche planifiée"},
+  {"id": "calendar.events.occupations_capped", "description": "Avis quand l'hôte liste moins de tâches planifiées que sa fenêtre n'en contient", "other": "toutes les tâches planifiées de cette fenêtre ne sont pas listées : l'hôte n'en liste que les premières."},
+  {"id": "calendar.create.created", "description": "Réponse quand un événement est écrit", "other": "événement créé : {{.Title}} à {{.Start}}"},
+  {"id": "calendar.create.kept", "description": "Réponse quand un événement est déjà là et que rien n'est écrit", "other": "événement déjà présent, rien d'écrit : {{.Title}} à {{.Start}}"},
+  {"id": "calendar.error.occupations_capped", "description": "Texte d'erreur du connecteur agenda", "other": "l'hôte liste trop de tâches planifiées dans cette fenêtre pour dire quels créneaux sont libres : réduis la fenêtre."}
 ]

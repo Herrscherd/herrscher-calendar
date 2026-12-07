@@ -3,7 +3,11 @@ package calendar
 import (
 	"slices"
 	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
 )
+
+const occupationBlock = time.Minute
 
 type interval struct {
 	start time.Time
@@ -23,6 +27,14 @@ func busyIntervals(events []calendarEvent) []interval {
 			continue
 		}
 		busy = append(busy, interval{start: event.Start, end: event.End})
+	}
+	return busy
+}
+
+func occupationIntervals(occupations []contracts.Occupation) []interval {
+	busy := make([]interval, 0, len(occupations))
+	for _, occupation := range occupations {
+		busy = append(busy, interval{start: occupation.Start, end: occupation.Start.Add(occupationBlock)})
 	}
 	return busy
 }

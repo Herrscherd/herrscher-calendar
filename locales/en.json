@@ -45,5 +45,10 @@
   {"id": "calendar.error.access_denied", "description": "Error text of the calendar connector", "other": "Google Calendar refuses this operation on that calendar: it is read only, or the rights are missing."},
   {"id": "calendar.error.event_changed", "description": "Error text of the calendar connector", "other": "Google Calendar refused the change because the event changed meanwhile: read it again."},
   {"id": "calendar.error.quota_exceeded", "description": "Error text of the calendar connector", "other": "Google Calendar refused the call because its request quota is spent: try again later."},
-  {"id": "calendar.error.event_unversioned", "description": "Error text of the calendar connector", "other": "Google Calendar sent the event without the version needed to change it: no invitation was sent."}
+  {"id": "calendar.error.event_unversioned", "description": "Error text of the calendar connector", "other": "Google Calendar sent the event without the version needed to change it: no invitation was sent."},
+  {"id": "calendar.origin.schedule", "description": "Text of an occupation the host keeps for a scheduled run", "other": "scheduled run"},
+  {"id": "calendar.events.occupations_capped", "description": "Notice when the host lists fewer scheduled runs than its window holds", "other": "not every scheduled run of this window is listed: the host lists the first ones only."},
+  {"id": "calendar.create.created", "description": "Answer when an event is written", "other": "event created: {{.Title}} at {{.Start}}"},
+  {"id": "calendar.create.kept", "description": "Answer when an event is already there and nothing is written", "other": "event already there, nothing written: {{.Title}} at {{.Start}}"},
+  {"id": "calendar.error.occupations_capped", "description": "Error text of the calendar connector", "other": "the host lists too many scheduled runs in this window to tell its free windows: narrow the window."}
 ]

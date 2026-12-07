@@ -52,7 +52,7 @@ func eventsText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &events); err != nil {
 		return "", err
 	}
-	notice, err := snapshotNotice(view)
+	notice, err := notices(view)
 	if err != nil {
 		return "", err
 	}
@@ -71,11 +71,30 @@ func eventLine(view contracts.TextView, event *calendarEvent) string {
 	if title == "" {
 		title = view.Text("calendar.events.untitled", nil)
 	}
-	when := event.Start.Format(time.RFC3339) + "  " + event.End.Format(time.RFC3339)
+	when := event.Start.Format(time.RFC3339)
+	if !event.End.IsZero() {
+		when += "  " + event.End.Format(time.RFC3339)
+	}
 	if event.AllDay {
 		when += "  " + view.Text("calendar.events.all_day", nil)
 	}
-	return strings.Join([]string{when, title, event.Calendar}, "  ")
+	source := event.Calendar
+	if event.Origin == contracts.OccupationOriginSchedule {
+		source = view.Text("calendar.origin.schedule", nil)
+	}
+	return strings.Join([]string{when, title, source}, "  ")
+}
+
+func createText(view contracts.TextView) (string, error) {
+	var result creation
+	if err := json.Unmarshal(view.Data, &result); err != nil {
+		return "", err
+	}
+	key := "calendar.create.created"
+	if result.Kept {
+		key = "calendar.create.kept"
+	}
+	return view.Text(key, map[string]any{"Title": result.Event.Title, "Start": result.Event.Start.Format(time.RFC3339)}), nil
 }
 
 func freeText(view contracts.TextView) (string, error) {
@@ -83,7 +102,7 @@ func freeText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &slots); err != nil {
 		return "", err
 	}
-	notice, err := snapshotNotice(view)
+	notice, err := notices(view)
 	if err != nil {
 		return "", err
 	}
@@ -98,7 +117,7 @@ func freeText(view contracts.TextView) (string, error) {
 	return withNotice(notice, strings.Join(lines, "\n")), nil
 }
 
-func snapshotNotice(view contracts.TextView) (string, error) {
+func notices(view contracts.TextView) (string, error) {
 	if len(view.Meta) == 0 {
 		return "", nil
 	}
@@ -106,10 +125,14 @@ func snapshotNotice(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Meta, &meta); err != nil {
 		return "", err
 	}
-	if meta.Source != sourceSnapshot {
-		return "", nil
+	var lines []string
+	if meta.Source == sourceSnapshot {
+		lines = append(lines, view.Text("calendar.data.snapshot", map[string]any{"SyncedAt": meta.SyncedAt.Format(time.RFC3339)}))
 	}
-	return view.Text("calendar.data.snapshot", map[string]any{"SyncedAt": meta.SyncedAt.Format(time.RFC3339)}), nil
+	if meta.OccupationsCapped {
+		lines = append(lines, view.Text("calendar.events.occupations_capped", nil))
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 func withNotice(notice, body string) string {

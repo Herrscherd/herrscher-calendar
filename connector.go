@@ -16,6 +16,7 @@ const (
 	operationFree      = "free"
 	operationCreate    = "create"
 	operationInvite    = "invite"
+	originCalendar     = "calendar"
 	paramAccount       = "account"
 	paramCalendar      = "calendar"
 	paramEvent         = "event"
@@ -43,17 +44,23 @@ type eventsReading struct {
 }
 
 type readMeta struct {
-	Source   string    `json:"source"`
-	SyncedAt time.Time `json:"synced_at"`
+	Source            string    `json:"source,omitempty"`
+	SyncedAt          time.Time `json:"synced_at,omitzero"`
+	OccupationsCapped bool      `json:"occupations_capped,omitempty"`
 }
 
 const sourceSnapshot = "snapshot"
 
-func (reading eventsReading) meta() any {
-	if !reading.cached {
+func (reading eventsReading) meta(call contracts.OperationCall) any {
+	if !reading.cached && !call.OccupationsCapped {
 		return nil
 	}
-	return readMeta{Source: sourceSnapshot, SyncedAt: reading.syncedAt}
+	meta := readMeta{OccupationsCapped: call.OccupationsCapped}
+	if reading.cached {
+		meta.Source = sourceSnapshot
+		meta.SyncedAt = reading.syncedAt
+	}
+	return meta
 }
 
 // Connector declares the calendar connector.
@@ -74,6 +81,7 @@ func connectorWith() *contracts.Connector {
 				accountParam(), fromParam(), toParam(), zoneParam(),
 			},
 			MaxDataBytes: maxEventsBytes,
+			Occupations:  &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(listEvents)).WithText(eventsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationFree, Help: "calendar.op.free", Effect: contracts.EffectRead,
@@ -81,13 +89,14 @@ func connectorWith() *contracts.Connector {
 				accountParam(), fromParam(), toParam(), zoneParam(),
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
+			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(findFree)).WithText(freeText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationCreate, Help: "calendar.op.create", Effect: contracts.EffectWrite,
+			Name: operationCreate, Help: "calendar.op.create", Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
-		}, messaged(createEventCall)),
+		}, messaged(createEventCall)).WithText(createText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
@@ -102,7 +111,7 @@ func connectorWith() *contracts.Connector {
 		Forget:    calendarSync.forget,
 		Sync:      synced(calendarSync.sync),
 		SyncEvery: syncEvery,
-	}).WithCapabilities(contracts.CapabilityPropose, contracts.CapabilityAgenda)
+	})
 }
 
 func accountParam() contracts.OperationParam {
@@ -185,8 +194,17 @@ func listEvents(ctx context.Context, account *service, call contracts.OperationC
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	sortEvents(reading.events)
-	return contracts.OperationOutput{Data: publicEvents(reading.events), Meta: reading.meta()}, nil
+	events := slices.Concat(reading.events, occupationEvents(call.Occupations))
+	sortEvents(events)
+	return contracts.OperationOutput{Data: publicEvents(events), Meta: reading.meta(call)}, nil
+}
+
+func occupationEvents(occupations []contracts.Occupation) []calendarEvent {
+	events := make([]calendarEvent, 0, len(occupations))
+	for _, occupation := range occupations {
+		events = append(events, calendarEvent{Title: occupation.Title, Start: occupation.Start, Origin: occupation.Origin})
+	}
+	return events
 }
 
 func findFree(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -198,11 +216,15 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
+	if call.OccupationsCapped {
+		return contracts.OperationOutput{}, ErrOccupationsCapped
+	}
 	reading, err := account.eventsWithin(ctx, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	windows := freeWindows(busyIntervals(reading.events), win, minimum)
+	busy := append(busyIntervals(reading.events), occupationIntervals(call.Occupations)...)
+	windows := freeWindows(busy, win, minimum)
 	slots := make([]freeSlot, 0, len(windows))
 	for _, window := range windows {
 		slots = append(slots, freeSlot{
@@ -211,7 +233,7 @@ func findFree(ctx context.Context, account *service, call contracts.OperationCal
 			Minutes: int(window.duration() / time.Minute),
 		})
 	}
-	return contracts.OperationOutput{Data: slots, Meta: reading.meta()}, nil
+	return contracts.OperationOutput{Data: slots, Meta: reading.meta(call)}, nil
 }
 
 func createEventCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -220,11 +242,11 @@ func createEventCall(ctx context.Context, account *service, call contracts.Opera
 		return contracts.OperationOutput{}, err
 	}
 	title, _ := call.Value(paramTitle)
-	created, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win)
+	result, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: created}, nil
+	return contracts.OperationOutput{Data: result}, nil
 }
 
 func inviteCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {

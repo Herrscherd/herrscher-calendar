@@ -53,8 +53,8 @@ func TestCreateWritesTheEventWithoutInvitee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ID != "created1" {
-		t.Fatalf("ID = %q", created.ID)
+	if created.Kept || created.Event.ID != "created1" {
+		t.Fatalf("created = %+v, want the event written", created)
 	}
 	post := calls[len(calls)-1]
 	if post.method != http.MethodPost || !strings.Contains(post.query, "sendUpdates=none") {
@@ -65,6 +65,25 @@ func TestCreateWritesTheEventWithoutInvitee(t *testing.T) {
 	}
 	if !strings.Contains(post.body, `"summary":"Point projet"`) {
 		t.Fatalf("create body lacks the title: %s", post.body)
+	}
+}
+
+func TestCreateKeepsAnEventAlreadyThereWithoutWriting(t *testing.T) {
+	win := testWindow(t)
+	var posts atomic.Int32
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		reply(t, writer, `{"items":[{"id":"kept1","status":"confirmed","summary":"Point projet","start":{"dateTime":"`+
+			win.from.Format(time.RFC3339)+`"},"end":{"dateTime":"`+win.to.Format(time.RFC3339)+`"}}]}`)
+	})
+	result, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Kept || result.Event.ID != "kept1" || posts.Load() != 0 {
+		t.Fatalf("result = %+v with %d writes, want the event kept without a write", result, posts.Load())
 	}
 }
 
