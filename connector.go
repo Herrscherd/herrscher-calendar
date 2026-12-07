@@ -96,6 +96,7 @@ func connectorWith() *contracts.Connector {
 			Params: []contracts.OperationParam{
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
+			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(createEventCall)).WithText(createText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
@@ -241,8 +242,11 @@ func createEventCall(ctx context.Context, account *service, call contracts.Opera
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
+	if call.OccupationsCapped {
+		return contracts.OperationOutput{}, ErrOccupationsCapped
+	}
 	title, _ := call.Value(paramTitle)
-	result, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win)
+	result, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win, call.Occupations)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

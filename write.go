@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
 const (
@@ -67,7 +69,7 @@ func (s *service) exposes(calendar string) bool {
 	return slices.Contains(s.exposed, calendar)
 }
 
-func (s *service) createEvent(ctx context.Context, calendar, title string, win window) (creation, error) {
+func (s *service) createEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation) (creation, error) {
 	if !s.exposes(calendar) {
 		return creation{}, ErrCalendarHidden
 	}
@@ -82,7 +84,7 @@ func (s *service) createEvent(ctx context.Context, calendar, title string, win w
 	if existing, found := sameEvent(busy, summary, win.from); found {
 		return creation{Event: existing, Kept: true}, nil
 	}
-	if overlapsBusy(busy, win) {
+	if overlapsBusy(busy, occupations, win) {
 		return creation{}, ErrEventConflict
 	}
 	body := newEvent{
@@ -153,8 +155,8 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	return result, nil
 }
 
-func overlapsBusy(events []calendarEvent, win window) bool {
-	for _, busy := range busyIntervals(events) {
+func overlapsBusy(events []calendarEvent, occupations []contracts.Occupation, win window) bool {
+	for _, busy := range slices.Concat(busyIntervals(events), occupationIntervals(occupations)) {
 		if busy.start.Before(win.to) && win.from.Before(busy.end) {
 			return true
 		}
