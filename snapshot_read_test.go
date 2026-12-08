@@ -151,7 +151,7 @@ func TestFreeFallsBackToTheSnapshotAndStatesItsAge(t *testing.T) {
 		paramZone:    "UTC",
 		paramMinutes: "30",
 	})
-	output, err := findFree(t.Context(), account, call)
+	output, err := freeSlots(&reminderLedger{})(t.Context(), account, call)
 	if err != nil {
 		t.Fatalf("findFree: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestAnswerReadLiveHasNoSnapshotMeta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newAccountService: %v", err)
 	}
-	output, err := findFree(t.Context(), account, windowCall(map[string]string{
+	output, err := freeSlots(&reminderLedger{})(t.Context(), account, windowCall(map[string]string{
 		paramFrom:    time.Now().Format(time.RFC3339),
 		paramTo:      time.Now().Add(time.Hour).Format(time.RFC3339),
 		paramMinutes: "30",

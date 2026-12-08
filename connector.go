@@ -91,7 +91,7 @@ func connectorWith() *contracts.Connector {
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
-		}, messaged(findFree)).WithText(freeText),
+		}, messaged(freeSlots(reminders))).WithText(freeText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCreate, Help: "calendar.op.create", Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{
@@ -229,33 +229,39 @@ func occupationEvents(occupations []contracts.Occupation) []calendarEvent {
 	return events
 }
 
-func findFree(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	win, err := readWindow(call)
-	if err != nil {
-		return contracts.OperationOutput{}, err
+func freeSlots(reminders *reminderLedger) func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		win, err := readWindow(call)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		minimum, err := readMinutes(call)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		if call.OccupationsCapped {
+			return contracts.OperationOutput{}, ErrOccupationsCapped
+		}
+		reading, err := account.eventsWithin(ctx, win)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		remembered, err := reminders.eventsWithin(account.state, win)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		busy := slices.Concat(busyIntervals(reading.events), busyIntervals(remembered), occupationIntervals(call.Occupations))
+		windows := freeWindows(busy, win, minimum)
+		slots := make([]freeSlot, 0, len(windows))
+		for _, window := range windows {
+			slots = append(slots, freeSlot{
+				Start:   window.start.In(win.zone),
+				End:     window.end.In(win.zone),
+				Minutes: int(window.duration() / time.Minute),
+			})
+		}
+		return contracts.OperationOutput{Data: slots, Meta: reading.meta(call)}, nil
 	}
-	minimum, err := readMinutes(call)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	if call.OccupationsCapped {
-		return contracts.OperationOutput{}, ErrOccupationsCapped
-	}
-	reading, err := account.eventsWithin(ctx, win)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	busy := append(busyIntervals(reading.events), occupationIntervals(call.Occupations)...)
-	windows := freeWindows(busy, win, minimum)
-	slots := make([]freeSlot, 0, len(windows))
-	for _, window := range windows {
-		slots = append(slots, freeSlot{
-			Start:   window.start.In(win.zone),
-			End:     window.end.In(win.zone),
-			Minutes: int(window.duration() / time.Minute),
-		})
-	}
-	return contracts.OperationOutput{Data: slots, Meta: reading.meta(call)}, nil
 }
 
 func createEventCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {

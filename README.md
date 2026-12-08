@@ -54,7 +54,13 @@ mode 0600, and never leave the machine. `events` lists the reminders of the
 window beside the events of Google Calendar and the scheduled runs, with the
 origin `reminder`. Once a reminder is due, the connector's `Notify` hook hands
 it to the host, which tells the operator once; the reminder stays listed, marked
-as announced.
+as announced. The host keeps a notice it could not deliver and retries it, so a
+notice is not lost when no session reaches the operator yet; that retention
+lives in the host's memory, so a restart of the daemon drops the notices not yet
+delivered.
+
+A reminder takes a one-minute block in `free`, as a scheduled occupation does:
+the free slots stop before its moment and resume one minute after it.
 
 The host gives `events` and `free` their scheduled runs through the
 `Occupations` window of their declaration (`from` and `to`), so this connector

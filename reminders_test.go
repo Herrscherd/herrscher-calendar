@@ -3,6 +3,8 @@ package calendar
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -67,7 +69,9 @@ func TestADueReminderIsAnnouncedOnceThenKept(t *testing.T) {
 	ledger := &reminderLedger{}
 	dir := t.TempDir()
 	config := syncConfig(t, dir)
-	account := &service{state: instanceDir(dir, config.Instance), exposed: []string{testCalendar}}
+	state := instanceDir(dir, config.Instance)
+	makeStateDir(t, state)
+	account := &service{state: state, exposed: []string{testCalendar}}
 	due, err := ledger.add(account, testCalendar, "send the report", time.Now().Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +97,9 @@ func TestAFutureReminderIsNotAnnouncedYet(t *testing.T) {
 	ledger := &reminderLedger{}
 	dir := t.TempDir()
 	config := syncConfig(t, dir)
-	account := &service{state: instanceDir(dir, config.Instance), exposed: []string{testCalendar}}
+	state := instanceDir(dir, config.Instance)
+	makeStateDir(t, state)
+	account := &service{state: state, exposed: []string{testCalendar}}
 	if _, err := ledger.add(account, testCalendar, "later", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -154,5 +160,86 @@ func TestTheAccountKeepsAtMostTheMaximumNumberOfReminders(t *testing.T) {
 	}
 	if _, err := ledger.add(account, testCalendar, "one too many", time.Now()); !errors.Is(err, ErrRemindersFull) {
 		t.Fatalf("add past the maximum = %v, want ErrRemindersFull", err)
+	}
+}
+
+func TestAReminderBeforeTheWindowIsNotAnEvent(t *testing.T) {
+	ledger := &reminderLedger{}
+	state := t.TempDir()
+	account := &service{state: state, exposed: []string{testCalendar}}
+	at := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	if _, err := ledger.add(account, testCalendar, "call", at); err != nil {
+		t.Fatal(err)
+	}
+	atStart, err := ledger.eventsWithin(state, window{from: at, to: at.Add(time.Hour)})
+	if err != nil || len(atStart) != 1 {
+		t.Fatalf("events from the reminder moment = %+v, %v, want the reminder", atStart, err)
+	}
+	afterStart, err := ledger.eventsWithin(state, window{from: at.Add(time.Minute), to: at.Add(time.Hour)})
+	if err != nil || len(afterStart) != 0 {
+		t.Fatalf("events from a later start = %+v, %v, want none", afterStart, err)
+	}
+}
+
+func TestFreeSlotsKeepClearOfAReminderForOneMinute(t *testing.T) {
+	now := time.Now().Truncate(time.Minute)
+	dir := t.TempDir()
+	account := unreachableAccount(t, dir)
+	snap := snapshot{SyncedAt: now, From: now, To: now.Add(maxWindow), Complete: true}
+	if err := writeSnapshot(account.state, snap); err != nil {
+		t.Fatalf("writeSnapshot: %v", err)
+	}
+	ledger := &reminderLedger{}
+	at := now.Add(time.Hour)
+	if _, err := ledger.add(account, testCalendar, "call", at); err != nil {
+		t.Fatal(err)
+	}
+	call := windowCall(map[string]string{
+		paramFrom:    now.Format(time.RFC3339),
+		paramTo:      now.Add(3 * time.Hour).Format(time.RFC3339),
+		paramZone:    "UTC",
+		paramMinutes: "30",
+	})
+	output, err := freeSlots(ledger)(context.Background(), account, call)
+	if err != nil {
+		t.Fatalf("freeSlots: %v", err)
+	}
+	slots, ok := output.Data.([]freeSlot)
+	if !ok || len(slots) != 2 {
+		t.Fatalf("free slots = %+v, want the gap before the reminder and the gap after its minute", output.Data)
+	}
+	if !slots[0].End.Equal(at) || !slots[1].Start.Equal(at.Add(occupationBlock)) {
+		t.Fatalf("free slots = %+v, want them to stop at the reminder and resume after one minute", slots)
+	}
+}
+
+func TestACleanedTitleLosesInvisibleFormatCharacters(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	added, err := ledger.add(account, testCalendar, "a\u202Eb\u2066c", time.Now())
+	if err != nil {
+		t.Fatalf("add = %v", err)
+	}
+	if added.Title != "abc" {
+		t.Fatalf("title = %q, want the bidi overrides dropped", added.Title)
+	}
+}
+
+func TestARemindAfterItsStateDirIsRemovedIsRefusedWithoutRecreatingIt(t *testing.T) {
+	ledger := &reminderLedger{}
+	state := filepath.Join(t.TempDir(), "gone")
+	account := &service{state: state, exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, testCalendar, "call", time.Now()); !errors.Is(err, ErrNoStateDir) {
+		t.Fatalf("add after the state dir vanished = %v, want ErrNoStateDir", err)
+	}
+	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("state dir stat = %v, want it not recreated", err)
+	}
+}
+
+func makeStateDir(t *testing.T, state string) {
+	t.Helper()
+	if err := os.MkdirAll(state, stateDirMode); err != nil {
+		t.Fatal(err)
 	}
 }

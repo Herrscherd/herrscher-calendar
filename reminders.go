@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -69,7 +70,31 @@ func (l *reminderLedger) save(state string, reminders []reminder) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomically(state, remindersName, raw)
+	directory, err := os.OpenRoot(state)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNoStateDir
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(writeInRoot(directory, remindersName, raw), directory.Close())
+}
+
+func writeInRoot(directory *os.Root, name string, raw []byte) error {
+	suffix, err := newReminderID()
+	if err != nil {
+		return err
+	}
+	temp := name + "." + suffix + ".tmp"
+	file, err := directory.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateFileMode)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(raw)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return errors.Join(err, directory.Remove(temp))
+	}
+	return directory.Rename(temp, name)
 }
 
 func (l *reminderLedger) add(account *service, calendar, title string, moment time.Time) (reminder, error) {
@@ -140,7 +165,7 @@ func (l *reminderLedger) eventsWithin(state string, win window) ([]calendarEvent
 	var events []calendarEvent
 	for _, item := range reminders {
 		if !item.At.Before(win.from) && item.At.Before(win.to) {
-			events = append(events, calendarEvent{Calendar: item.Calendar, Title: item.Title, Start: item.At, Origin: originReminder})
+			events = append(events, calendarEvent{Calendar: item.Calendar, Title: item.Title, Start: item.At, End: item.At.Add(occupationBlock), Origin: originReminder})
 		}
 	}
 	return events, nil

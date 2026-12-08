@@ -63,7 +63,7 @@ func TestFreeRefusesToAnswerWhenTheOccupationsAreCapped(t *testing.T) {
 		Values:            map[string]string{paramFrom: "2026-12-07T09:00:00Z", paramTo: "2026-12-07T11:00:00Z", paramMinutes: "15"},
 		OccupationsCapped: true,
 	}
-	if _, err := findFree(context.Background(), service, call); !errors.Is(err, ErrOccupationsCapped) {
+	if _, err := freeSlots(&reminderLedger{})(context.Background(), service, call); !errors.Is(err, ErrOccupationsCapped) {
 		t.Fatalf("findFree err = %v, want ErrOccupationsCapped", err)
 	}
 }

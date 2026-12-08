@@ -351,7 +351,7 @@ func eventInstant(moment googleTime, zone *time.Location) (time.Time, bool, erro
 func cleanTitle(raw string) string {
 	kept := make([]rune, 0, maxTitleRunes)
 	for _, char := range raw {
-		if unicode.IsControl(char) {
+		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) {
 			continue
 		}
 		if len(kept) == maxTitleRunes {
