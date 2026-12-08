@@ -8,27 +8,28 @@ import (
 )
 
 const (
-	keyAccessRefused    = "calendar.error.access_refused"
-	keyUnreachable      = "calendar.error.unreachable"
-	keyService          = "calendar.error.service"
-	keyResponseTooLarge = "calendar.error.response_too_large"
-	keyResponseInvalid  = "calendar.error.response_invalid"
-	keyTooManyPages     = "calendar.error.too_many_pages"
-	keyCalendarHidden   = "calendar.error.calendar_hidden"
-	keyWindowInvalid    = "calendar.error.window_invalid"
-	keyWindowTooLong    = "calendar.error.window_too_long"
-	keyZoneUnknown      = "calendar.error.zone_unknown"
-	keyMinutesInvalid   = "calendar.error.minutes_invalid"
-	keySettingInvalid   = "calendar.error.setting_invalid"
-	keyStateDirMissing  = "calendar.error.state_dir_missing"
-	keyNotFound         = "calendar.error.not_found"
-	keyEventConflict    = "calendar.error.event_conflict"
-	keyTitleInvalid     = "calendar.error.title_invalid"
-	keyInviteeInvalid   = "calendar.error.invitee_invalid"
-	keyAccessDenied     = "calendar.error.access_denied"
-	keyEventChanged     = "calendar.error.event_changed"
-	keyQuotaExceeded    = "calendar.error.quota_exceeded"
-	keyEventUnversioned = "calendar.error.event_unversioned"
+	keyAccessRefused     = "calendar.error.access_refused"
+	keyUnreachable       = "calendar.error.unreachable"
+	keyService           = "calendar.error.service"
+	keyResponseTooLarge  = "calendar.error.response_too_large"
+	keyResponseInvalid   = "calendar.error.response_invalid"
+	keyTooManyPages      = "calendar.error.too_many_pages"
+	keyCalendarHidden    = "calendar.error.calendar_hidden"
+	keyWindowInvalid     = "calendar.error.window_invalid"
+	keyWindowTooLong     = "calendar.error.window_too_long"
+	keyZoneUnknown       = "calendar.error.zone_unknown"
+	keyMinutesInvalid    = "calendar.error.minutes_invalid"
+	keySettingInvalid    = "calendar.error.setting_invalid"
+	keyStateDirMissing   = "calendar.error.state_dir_missing"
+	keyNotFound          = "calendar.error.not_found"
+	keyEventConflict     = "calendar.error.event_conflict"
+	keyTitleInvalid      = "calendar.error.title_invalid"
+	keyInviteeInvalid    = "calendar.error.invitee_invalid"
+	keyAccessDenied      = "calendar.error.access_denied"
+	keyEventChanged      = "calendar.error.event_changed"
+	keyQuotaExceeded     = "calendar.error.quota_exceeded"
+	keyEventUnversioned  = "calendar.error.event_unversioned"
+	keyOccupationsCapped = "calendar.error.occupations_capped"
 )
 
 type messageError struct {
@@ -80,6 +81,7 @@ func messageMappings() []messageMapping {
 		{ErrEventChanged, keyEventChanged},
 		{ErrQuotaExceeded, keyQuotaExceeded},
 		{ErrEventUnversioned, keyEventUnversioned},
+		{ErrOccupationsCapped, keyOccupationsCapped},
 	}
 }
 

@@ -49,12 +49,12 @@ func TestCreateWritesTheEventWithoutInvitee(t *testing.T) {
 		reply(t, writer, eventJSON("created1", testWindow(t).from, testWindow(t).to))
 	})
 	win := testWindow(t)
-	created, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win)
+	created, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ID != "created1" {
-		t.Fatalf("ID = %q", created.ID)
+	if created.Kept || created.Event.ID != "created1" {
+		t.Fatalf("created = %+v, want the event written", created)
 	}
 	post := calls[len(calls)-1]
 	if post.method != http.MethodPost || !strings.Contains(post.query, "sendUpdates=none") {
@@ -68,6 +68,25 @@ func TestCreateWritesTheEventWithoutInvitee(t *testing.T) {
 	}
 }
 
+func TestCreateKeepsAnEventAlreadyThereWithoutWriting(t *testing.T) {
+	win := testWindow(t)
+	var posts atomic.Int32
+	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		reply(t, writer, `{"items":[{"id":"kept1","status":"confirmed","summary":"Point projet","start":{"dateTime":"`+
+			win.from.Format(time.RFC3339)+`"},"end":{"dateTime":"`+win.to.Format(time.RFC3339)+`"}}]}`)
+	})
+	result, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Kept || result.Event.ID != "kept1" || posts.Load() != 0 {
+		t.Fatalf("result = %+v with %d writes, want the event kept without a write", result, posts.Load())
+	}
+}
+
 func TestCreateRefusesATimeAnotherEventTakes(t *testing.T) {
 	var posts atomic.Int32
 	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
@@ -77,7 +96,7 @@ func TestCreateRefusesATimeAnotherEventTakes(t *testing.T) {
 		win := testWindow(t)
 		reply(t, writer, `{"items":[`+eventJSON("busy1", win.from.Add(30*time.Minute), win.from.Add(90*time.Minute))+`]}`)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrEventConflict) {
 		t.Fatalf("err = %v, want ErrEventConflict", err)
 	}
@@ -97,7 +116,7 @@ func TestCreateAllowsATimeAFreeEventTakes(t *testing.T) {
 		}
 		reply(t, writer, eventJSON("created2", testWindow(t).from, testWindow(t).to))
 	})
-	if _, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t)); err != nil {
+	if _, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -107,7 +126,7 @@ func TestCreateRefusesAnEmptyTitleWithoutCallingTheService(t *testing.T) {
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, " \u0007 ", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, " \u0007 ", testWindow(t), nil)
 	if !errors.Is(err, ErrTitleInvalid) {
 		t.Fatalf("err = %v, want ErrTitleInvalid", err)
 	}
@@ -121,7 +140,7 @@ func TestCreateOnAHiddenCalendarIsRefused(t *testing.T) {
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := service.createEvent(context.Background(), "other@example.com", "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), "other@example.com", "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrCalendarHidden) {
 		t.Fatalf("err = %v, want ErrCalendarHidden", err)
 	}
@@ -134,7 +153,7 @@ func TestAMissingCalendarIsReportedAsNotFound(t *testing.T) {
 	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusNotFound)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -148,7 +167,7 @@ func TestARefusedTokenOnWriteAsksForANewSignIn(t *testing.T) {
 		}
 		writer.WriteHeader(http.StatusUnauthorized)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrAccessRefused) {
 		t.Fatalf("err = %v, want ErrAccessRefused", err)
 	}
@@ -310,7 +329,7 @@ func TestAForbiddenCreateIsTypedAsAccessDenied(t *testing.T) {
 		}
 		writer.WriteHeader(http.StatusForbidden)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("err = %v, want ErrAccessDenied", err)
 	}
@@ -363,7 +382,7 @@ func TestAQuotaRefusalIsTypedAsQuotaExceeded(t *testing.T) {
 			writer.WriteHeader(http.StatusForbidden)
 			reply(t, writer, body)
 		})
-		_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+		_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 		if !errors.Is(err, ErrQuotaExceeded) {
 			t.Fatalf("reason %s: err = %v, want ErrQuotaExceeded", reason, err)
 		}
@@ -379,7 +398,7 @@ func TestAForbiddenRefusalWithAnotherReasonIsTypedAsAccessDenied(t *testing.T) {
 		writer.WriteHeader(http.StatusForbidden)
 		reply(t, writer, `{"error":{"errors":[{"domain":"calendar","reason":"insufficientPermissions"}]}}`)
 	})
-	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t))
+	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", testWindow(t), nil)
 	if !errors.Is(err, ErrAccessDenied) || errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("err = %v, want ErrAccessDenied and not a quota", err)
 	}

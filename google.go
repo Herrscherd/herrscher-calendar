@@ -126,6 +126,7 @@ type calendarEvent struct {
 	Start        time.Time `json:"start"`
 	End          time.Time `json:"end"`
 	AllDay       bool      `json:"all_day"`
+	Origin       string    `json:"origin"`
 }
 
 func (s *service) get(ctx context.Context, endpoint string, query url.Values, out any) error {
@@ -325,6 +326,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 		Start:        start.In(zone),
 		End:          end.In(zone),
 		AllDay:       allDay,
+		Origin:       originCalendar,
 	}, nil
 }
 
