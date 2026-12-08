@@ -71,6 +71,7 @@ func Connector() *contracts.Connector {
 func connectorWith() *contracts.Connector {
 	calendarSync := &syncer{base: googleBase}
 	reminders := &reminderLedger{}
+	prep := &prepper{}
 	return contracts.NewConnector(Family, kinds(), buildFactory,
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
@@ -125,10 +126,33 @@ func connectorWith() *contracts.Connector {
 		Forget:      reminders.guardForget(calendarSync.forget),
 		Sync:        synced(calendarSync.sync),
 		SyncEvery:   syncEvery,
-		Notify:      reminders.due,
+		Notify:      notifyBoth(reminders, prep),
 		NotifyEvery: remindEvery,
-		Acknowledge: reminders.acknowledge,
+		Acknowledge: acknowledgeBoth(reminders, prep),
 	})
+}
+
+func notifyBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+		due, err := reminders.due(ctx, config, secrets)
+		if err != nil {
+			return nil, err
+		}
+		prepared, err := prep.due(ctx, config, secrets)
+		if err != nil {
+			return nil, err
+		}
+		return append(due, prepared...), nil
+	}
+}
+
+func acknowledgeBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets, []string) error {
+	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets, ids []string) error {
+		if err := reminders.acknowledge(ctx, config, secrets, ids); err != nil {
+			return err
+		}
+		return prep.acknowledge(ctx, config, secrets, ids)
+	}
 }
 
 func accountParam() contracts.OperationParam {
@@ -162,6 +186,8 @@ func kinds() []contracts.ConnectorKind {
 			Settings: []contracts.ConnectorSetting{
 				{Key: settingClientID, Help: "calendar.setting.client_id", Required: true},
 				{Key: settingCalendars, Help: "calendar.setting.calendars"},
+				{Key: settingMailInstances, Help: "calendar.setting.mail_instances"},
+				{Key: settingPrepMinutes, Help: "calendar.setting.prep_minutes"},
 			},
 			OAuth: contracts.OAuthEndpoint{
 				AuthURL:         googleAuthURL,

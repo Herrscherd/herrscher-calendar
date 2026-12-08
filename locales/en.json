@@ -65,5 +65,9 @@
   {"id": "calendar.origin.reminder", "description": "Text of an event that is a reminder", "other": "reminder"},
   {"id": "calendar.error.remind_at", "description": "Error text of the calendar connector", "other": "the reminder needs a time in RFC 3339, with its zone"},
   {"id": "calendar.error.reminders_full", "description": "Error text of the calendar connector", "other": "the account already keeps the maximum number of reminders: remove one first"},
-  {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"}
+  {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"},
+  {"id": "calendar.setting.mail_instances", "description": "Help of the setting mail_instances", "other": "optional: the mail instances whose messages are linked to the meetings, separated by commas; empty by default, so no mail is read"},
+  {"id": "calendar.setting.prep_minutes", "description": "Help of the setting prep_minutes", "other": "optional: how many minutes before a meeting its preparation sheet is posted, 30 by default, between 1 and 720"},
+  {"id": "calendar.notice.meeting_prep", "description": "Notice posted to the operator before a meeting, with its linked mails", "other": "meeting preparation: {{.Title}} starts at {{.At}}, with {{.Mails}} linked mail(s)"},
+  {"id": "calendar.notice.mail_absent", "description": "Notice posted to the operator when a mail instance listed in mail_instances no longer exists", "other": "the mail instance {{.Mail}}, listed in the mail_instances setting of the calendar {{.Calendar}}, no longer exists: it is skipped, remove it from that setting"}
 ]

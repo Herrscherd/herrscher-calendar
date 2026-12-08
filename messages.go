@@ -87,6 +87,7 @@ func messageMappings() []messageMapping {
 		{ErrOccupationsCapped, keyOccupationsCapped},
 		{ErrRemindAt, keyRemindAt},
 		{ErrRemindersFull, keyRemindersFull},
+		{ErrPrepMinutes, keySettingInvalid},
 	}
 }
 

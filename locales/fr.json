@@ -65,5 +65,9 @@
   {"id": "calendar.origin.reminder", "description": "Texte d'un événement qui est un rappel", "other": "rappel"},
   {"id": "calendar.error.remind_at", "description": "Texte d'erreur du connecteur agenda", "other": "le rappel demande une heure RFC 3339, avec son fuseau"},
   {"id": "calendar.error.reminders_full", "description": "Texte d'erreur du connecteur agenda", "other": "le compte garde déjà le nombre maximal de rappels : supprime-en un d'abord"},
-  {"id": "calendar.notice.reminder_due", "description": "Avis envoyé à l'opérateur quand un rappel est dû", "other": "rappel : {{.Title}} (prévu pour {{.At}})"}
+  {"id": "calendar.notice.reminder_due", "description": "Avis envoyé à l'opérateur quand un rappel est dû", "other": "rappel : {{.Title}} (prévu pour {{.At}})"},
+  {"id": "calendar.setting.mail_instances", "description": "Aide du réglage mail_instances", "other": "facultatif : les comptes mail dont les messages sont liés aux réunions, séparés par des virgules ; vide par défaut, donc aucun mail n'est lu"},
+  {"id": "calendar.setting.prep_minutes", "description": "Aide du réglage prep_minutes", "other": "facultatif : le nombre de minutes avant une réunion où sa fiche de préparation est publiée, 30 par défaut, entre 1 et 720"},
+  {"id": "calendar.notice.meeting_prep", "description": "Notice publiée à l'opérateur avant une réunion, avec ses mails liés", "other": "préparation de réunion : {{.Title}} commence à {{.At}}, avec {{.Mails}} mail(s) lié(s)"},
+  {"id": "calendar.notice.mail_absent", "description": "Notice publiée à l'opérateur quand une instance mail listée dans mail_instances n'existe plus", "other": "l'instance mail {{.Mail}}, listée dans le réglage mail_instances de l'agenda {{.Calendar}}, n'existe plus : elle est ignorée. Retirez-la de ce réglage."}
 ]
