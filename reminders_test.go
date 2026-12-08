@@ -65,7 +65,7 @@ func TestARemindTimeThatIsNotRFC3339IsRefused(t *testing.T) {
 	}
 }
 
-func TestADueReminderIsAnnouncedOnceThenKept(t *testing.T) {
+func TestADueReminderIsReturnedUntilAcknowledged(t *testing.T) {
 	ledger := &reminderLedger{}
 	dir := t.TempDir()
 	config := syncConfig(t, dir)
@@ -80,16 +80,58 @@ func TestADueReminderIsAnnouncedOnceThenKept(t *testing.T) {
 	if err != nil || len(notices) != 1 {
 		t.Fatalf("due = %+v, %v, want one notice", notices, err)
 	}
-	if notices[0].Key != keyReminderDue || notices[0].Params["Title"] != "send the report" {
-		t.Fatalf("notice = %+v, want the due key with the title", notices[0])
+	if notices[0].ID != due.ID || notices[0].Key != keyReminderDue || notices[0].Params["Title"] != "send the report" {
+		t.Fatalf("notice = %+v, want the reminder identifier, the due key and the title", notices[0])
 	}
 	again, err := ledger.due(context.Background(), config, nil)
-	if err != nil || len(again) != 0 {
-		t.Fatalf("second due = %+v, %v, want nothing to announce again", again, err)
+	if err != nil || len(again) != 1 {
+		t.Fatalf("due before any acknowledgement = %+v, %v, want the notice again", again, err)
+	}
+	if err = ledger.acknowledge(context.Background(), config, nil, []string{due.ID}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ledger.due(context.Background(), config, nil)
+	if err != nil || len(after) != 0 {
+		t.Fatalf("due after the acknowledgement = %+v, %v, want nothing to announce", after, err)
 	}
 	listed, err := ledger.list(account)
 	if err != nil || len(listed) != 1 || listed[0].ID != due.ID || !listed[0].Fired {
-		t.Fatalf("list after the announcement = %+v, %v, want the reminder kept as fired", listed, err)
+		t.Fatalf("list after the acknowledgement = %+v, %v, want the reminder kept as fired", listed, err)
+	}
+}
+
+func TestAnUnacknowledgedReminderSurvivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	state := instanceDir(dir, config.Instance)
+	makeStateDir(t, state)
+	account := &service{state: state, exposed: []string{testCalendar}}
+	if _, err := (&reminderLedger{}).add(account, testCalendar, "call", time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	restarted := &reminderLedger{}
+	notices, err := restarted.due(context.Background(), config, nil)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("due after a restart = %+v, %v, want the unacknowledged reminder", notices, err)
+	}
+}
+
+func TestAcknowledgingAnUnknownIdentifierChangesNothing(t *testing.T) {
+	ledger := &reminderLedger{}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	state := instanceDir(dir, config.Instance)
+	makeStateDir(t, state)
+	account := &service{state: state, exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, testCalendar, "call", time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.acknowledge(context.Background(), config, nil, []string{"unknown"}); err != nil {
+		t.Fatal(err)
+	}
+	notices, err := ledger.due(context.Background(), config, nil)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("due = %+v, %v, want the reminder still pending", notices, err)
 	}
 }
 

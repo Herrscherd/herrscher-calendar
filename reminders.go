@@ -175,32 +175,53 @@ func (l *reminderLedger) due(_ context.Context, config contracts.ConnectorConfig
 	if config.Dir == "" {
 		return nil, nil
 	}
-	state := instanceDir(config.Dir, config.Instance)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	reminders, err := l.load(state)
+	reminders, err := l.load(instanceDir(config.Dir, config.Instance))
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	var notices []contracts.OperatorNotice
-	for index := range reminders {
-		if reminders[index].Fired || reminders[index].At.After(now) {
+	for _, item := range reminders {
+		if item.Fired || item.At.After(now) {
 			continue
 		}
-		reminders[index].Fired = true
 		notices = append(notices, contracts.OperatorNotice{
+			ID:     item.ID,
 			Key:    keyReminderDue,
-			Params: map[string]any{placeholderTitle: reminders[index].Title, placeholderAt: reminders[index].At.Format(time.RFC3339)},
+			Params: map[string]any{placeholderTitle: item.Title, placeholderAt: item.At.Format(time.RFC3339)},
 		})
 	}
-	if len(notices) == 0 {
-		return nil, nil
-	}
-	if err := l.save(state, reminders); err != nil {
-		return nil, err
-	}
 	return notices, nil
+}
+
+func (l *reminderLedger) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
+	if config.Dir == "" || len(ids) == 0 {
+		return nil
+	}
+	state := instanceDir(config.Dir, config.Instance)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	reminders, err := l.load(state)
+	if err != nil {
+		return err
+	}
+	acknowledged := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		acknowledged[id] = true
+	}
+	changed := false
+	for index := range reminders {
+		if acknowledged[reminders[index].ID] && !reminders[index].Fired {
+			reminders[index].Fired = true
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return l.save(state, reminders)
 }
 
 func (l *reminderLedger) remember(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {

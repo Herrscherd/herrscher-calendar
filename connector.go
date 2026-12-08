@@ -127,6 +127,7 @@ func connectorWith() *contracts.Connector {
 		SyncEvery:   syncEvery,
 		Notify:      reminders.due,
 		NotifyEvery: remindEvery,
+		Acknowledge: reminders.acknowledge,
 	})
 }
 
