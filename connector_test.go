@@ -32,6 +32,12 @@ func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
 	if !specs[operationCreate].Proposable {
 		t.Error("operation create is not proposable")
 	}
+	if !specs[operationRemind].Proposable {
+		t.Error("operation remind is not proposable")
+	}
+	if specs[operationUnremind].Proposable {
+		t.Error("operation unremind is proposable")
+	}
 	if specs[operationInvite].Proposable {
 		t.Error("operation invite is proposable")
 	}
@@ -48,6 +54,9 @@ func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T)
 		operationFree:      contracts.EffectRead,
 		operationCreate:    contracts.EffectWrite,
 		operationInvite:    contracts.EffectAdmin,
+		operationRemind:    contracts.EffectWrite,
+		operationReminders: contracts.EffectRead,
+		operationUnremind:  contracts.EffectAdmin,
 	}
 	if len(effects) != len(want) {
 		t.Fatalf("operations = %v, want %v", effects, want)

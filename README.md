@@ -40,6 +40,22 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   people already on the event: the connector cannot limit that send to the new
   ones.
 
+- `remind` keeps a reminder in one exposed calendar of an account, at an RFC
+  3339 time. It is an effect write and proposable, like `create`: an agent may
+  propose it, and the operator keeps or ignores it. A reminder sends nothing to
+  Google Calendar and has no invitees.
+- `reminders` lists the reminders of an account, each with its identifier and
+  whether the operator has been told of it yet.
+- `unremind` removes the reminder of an identifier. It is an effect admin: only
+  the operator runs it.
+
+The reminders of an account are kept in its instance directory, in a file of
+mode 0600, and never leave the machine. `events` lists the reminders of the
+window beside the events of Google Calendar and the scheduled runs, with the
+origin `reminder`. Once a reminder is due, the connector's `Notify` hook hands
+it to the host, which tells the operator once; the reminder stays listed, marked
+as announced.
+
 The host gives `events` and `free` their scheduled runs through the
 `Occupations` window of their declaration (`from` and `to`), so this connector
 never reads the host's schedule itself.

@@ -30,6 +30,9 @@ const (
 	keyQuotaExceeded     = "calendar.error.quota_exceeded"
 	keyEventUnversioned  = "calendar.error.event_unversioned"
 	keyOccupationsCapped = "calendar.error.occupations_capped"
+	keyRemindAt          = "calendar.error.remind_at"
+	keyRemindersFull     = "calendar.error.reminders_full"
+	keyReminderDue       = "calendar.notice.reminder_due"
 )
 
 type messageError struct {
@@ -82,6 +85,8 @@ func messageMappings() []messageMapping {
 		{ErrQuotaExceeded, keyQuotaExceeded},
 		{ErrEventUnversioned, keyEventUnversioned},
 		{ErrOccupationsCapped, keyOccupationsCapped},
+		{ErrRemindAt, keyRemindAt},
+		{ErrRemindersFull, keyRemindersFull},
 	}
 }
 

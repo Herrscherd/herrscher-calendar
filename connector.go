@@ -70,6 +70,7 @@ func Connector() *contracts.Connector {
 
 func connectorWith() *contracts.Connector {
 	calendarSync := &syncer{base: googleBase}
+	reminders := &reminderLedger{}
 	return contracts.NewConnector(Family, kinds(), buildFactory,
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
@@ -82,7 +83,7 @@ func connectorWith() *contracts.Connector {
 			},
 			MaxDataBytes: maxEventsBytes,
 			Occupations:  &contracts.OccupationWindow{From: paramFrom, To: paramTo},
-		}, messaged(listEvents)).WithText(eventsText),
+		}, messaged(listEvents(reminders))).WithText(eventsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationFree, Help: "calendar.op.free", Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
@@ -99,6 +100,18 @@ func connectorWith() *contracts.Connector {
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(createEventCall)).WithText(createText),
 		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRemind, Help: "calendar.op.remind", Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
+		}, messaged(reminders.remember)).WithText(remindText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationReminders, Help: "calendar.op.reminders", Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{accountParam()},
+		}, messaged(reminders.listed)).WithText(remindersText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationUnremind, Help: "calendar.op.unremind", Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), reminderParam()},
+		}, messaged(reminders.forget)).WithText(unremindText),
+		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
 				accountParam(),
@@ -108,10 +121,12 @@ func connectorWith() *contracts.Connector {
 			},
 		}, messaged(inviteCall)),
 	).WithHooks(contracts.ConnectorHooks{
-		Holds:     holds,
-		Forget:    calendarSync.forget,
-		Sync:      synced(calendarSync.sync),
-		SyncEvery: syncEvery,
+		Holds:       holds,
+		Forget:      calendarSync.forget,
+		Sync:        synced(calendarSync.sync),
+		SyncEvery:   syncEvery,
+		Notify:      reminders.due,
+		NotifyEvery: remindEvery,
 	})
 }
 
@@ -186,18 +201,24 @@ func listCalendars(ctx context.Context, account *service, _ contracts.OperationC
 	return contracts.OperationOutput{Data: listings}, nil
 }
 
-func listEvents(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	win, err := readWindow(call)
-	if err != nil {
-		return contracts.OperationOutput{}, err
+func listEvents(reminders *reminderLedger) func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		win, err := readWindow(call)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		reading, err := account.eventsWithin(ctx, win)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		remembered, err := reminders.eventsWithin(account.state, win)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		events := slices.Concat(reading.events, occupationEvents(call.Occupations), remembered)
+		sortEvents(events)
+		return contracts.OperationOutput{Data: publicEvents(events), Meta: reading.meta(call)}, nil
 	}
-	reading, err := account.eventsWithin(ctx, win)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	events := slices.Concat(reading.events, occupationEvents(call.Occupations))
-	sortEvents(events)
-	return contracts.OperationOutput{Data: publicEvents(events), Meta: reading.meta(call)}, nil
 }
 
 func occupationEvents(occupations []contracts.Occupation) []calendarEvent {

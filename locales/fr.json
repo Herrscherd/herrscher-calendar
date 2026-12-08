@@ -50,5 +50,20 @@
   {"id": "calendar.events.occupations_capped", "description": "Avis quand l'hôte liste moins de tâches planifiées que sa fenêtre n'en contient", "other": "toutes les tâches planifiées de cette fenêtre ne sont pas listées : l'hôte n'en liste que les premières."},
   {"id": "calendar.create.created", "description": "Réponse quand un événement est écrit", "other": "événement créé : {{.Title}} à {{.Start}}"},
   {"id": "calendar.create.kept", "description": "Réponse quand un événement est déjà là et que rien n'est écrit", "other": "événement déjà présent, rien d'écrit : {{.Title}} à {{.Start}}"},
-  {"id": "calendar.error.occupations_capped", "description": "Texte d'erreur du connecteur agenda", "other": "l'hôte liste trop de tâches planifiées dans cette fenêtre pour dire quels créneaux sont libres : réduis la fenêtre."}
+  {"id": "calendar.error.occupations_capped", "description": "Texte d'erreur du connecteur agenda", "other": "l'hôte liste trop de tâches planifiées dans cette fenêtre pour dire quels créneaux sont libres : réduis la fenêtre."},
+  {"id": "calendar.op.remind", "description": "Aide de l'opération calendar remind", "other": "créer un rappel pour un compte à une heure, affiché parmi ses événements ; demande à l'opérateur à chaque fois"},
+  {"id": "calendar.op.reminders", "description": "Aide de l'opération calendar reminders", "other": "lister les rappels d'un compte"},
+  {"id": "calendar.op.unremind", "description": "Aide de l'opération calendar unremind", "other": "supprimer un rappel d'un compte ; réservé à l'opérateur"},
+  {"id": "calendar.param.at", "description": "Aide du paramètre at", "other": "le moment du rappel, en heure RFC 3339 avec son fuseau"},
+  {"id": "calendar.param.reminder", "description": "Aide du paramètre reminder", "other": "l'identifiant du rappel"},
+  {"id": "calendar.remind.created", "description": "Réponse quand un rappel est gardé", "other": "rappel posé : {{.Title}} à {{.At}}"},
+  {"id": "calendar.reminders.empty", "description": "Texte quand un compte n'a aucun rappel", "other": "aucun rappel pour ce compte"},
+  {"id": "calendar.reminders.line", "description": "Ligne d'un rappel dans la liste", "other": "{{.At}}  {{.Title}}  {{.State}}"},
+  {"id": "calendar.reminders.pending", "description": "État d'un rappel pas encore échu ou pas encore annoncé", "other": "en attente"},
+  {"id": "calendar.reminders.fired", "description": "État d'un rappel déjà annoncé à l'opérateur", "other": "annoncé"},
+  {"id": "calendar.unremind.removed", "description": "Réponse quand un rappel est supprimé", "other": "rappel supprimé : {{.Title}}"},
+  {"id": "calendar.origin.reminder", "description": "Texte d'un événement qui est un rappel", "other": "rappel"},
+  {"id": "calendar.error.remind_at", "description": "Texte d'erreur du connecteur agenda", "other": "le rappel demande une heure RFC 3339, avec son fuseau"},
+  {"id": "calendar.error.reminders_full", "description": "Texte d'erreur du connecteur agenda", "other": "le compte garde déjà le nombre maximal de rappels : supprime-en un d'abord"},
+  {"id": "calendar.notice.reminder_due", "description": "Avis envoyé à l'opérateur quand un rappel est dû", "other": "rappel : {{.Title}} (prévu pour {{.At}})"}
 ]

@@ -1,0 +1,158 @@
+package calendar
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const testCalendar = "primary"
+
+func TestARemindedMomentIsKeptAndListedForItsAccount(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	at := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	added, err := ledger.add(account, testCalendar, "  call\x07 the bank  ", at)
+	if err != nil {
+		t.Fatalf("add = %v", err)
+	}
+	if added.Title != "call the bank" || !added.At.Equal(at) || added.ID == "" {
+		t.Fatalf("add = %+v, want the cleaned title at the moment with an identifier", added)
+	}
+	listed, err := ledger.list(account)
+	if err != nil || len(listed) != 1 || listed[0].ID != added.ID {
+		t.Fatalf("list = %+v, %v, want the reminder just kept", listed, err)
+	}
+}
+
+func TestARemindWithoutAStateDirIsRefused(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, testCalendar, "call", time.Now()); !errors.Is(err, ErrNoStateDir) {
+		t.Fatalf("add without a state dir = %v, want ErrNoStateDir", err)
+	}
+}
+
+func TestARemindOnAHiddenCalendarIsRefused(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, "secret", "call", time.Now()); !errors.Is(err, ErrCalendarHidden) {
+		t.Fatalf("add on a hidden calendar = %v, want ErrCalendarHidden", err)
+	}
+}
+
+func TestAReminderWithoutATitleIsRefused(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, testCalendar, " \x01 ", time.Now()); !errors.Is(err, ErrTitleInvalid) {
+		t.Fatalf("add with an empty title = %v, want ErrTitleInvalid", err)
+	}
+}
+
+func TestARemindTimeThatIsNotRFC3339IsRefused(t *testing.T) {
+	ledger := &reminderLedger{}
+	call := contracts.OperationCall{
+		Paths:  map[string]contracts.ScopedPath{paramCalendar: {}},
+		Values: map[string]string{paramTitle: "call", paramAt: "tomorrow morning"},
+	}
+	if _, err := ledger.remember(context.Background(), &service{state: t.TempDir(), exposed: []string{testCalendar}}, call); !errors.Is(err, ErrRemindAt) {
+		t.Fatalf("remember with a loose time = %v, want ErrRemindAt", err)
+	}
+}
+
+func TestADueReminderIsAnnouncedOnceThenKept(t *testing.T) {
+	ledger := &reminderLedger{}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	account := &service{state: instanceDir(dir, config.Instance), exposed: []string{testCalendar}}
+	due, err := ledger.add(account, testCalendar, "send the report", time.Now().Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices, err := ledger.due(context.Background(), config, nil)
+	if err != nil || len(notices) != 1 {
+		t.Fatalf("due = %+v, %v, want one notice", notices, err)
+	}
+	if notices[0].Key != keyReminderDue || notices[0].Params["Title"] != "send the report" {
+		t.Fatalf("notice = %+v, want the due key with the title", notices[0])
+	}
+	again, err := ledger.due(context.Background(), config, nil)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second due = %+v, %v, want nothing to announce again", again, err)
+	}
+	listed, err := ledger.list(account)
+	if err != nil || len(listed) != 1 || listed[0].ID != due.ID || !listed[0].Fired {
+		t.Fatalf("list after the announcement = %+v, %v, want the reminder kept as fired", listed, err)
+	}
+}
+
+func TestAFutureReminderIsNotAnnouncedYet(t *testing.T) {
+	ledger := &reminderLedger{}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	account := &service{state: instanceDir(dir, config.Instance), exposed: []string{testCalendar}}
+	if _, err := ledger.add(account, testCalendar, "later", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	notices, err := ledger.due(context.Background(), config, nil)
+	if err != nil || len(notices) != 0 {
+		t.Fatalf("due before the time = %+v, %v, want nothing", notices, err)
+	}
+}
+
+func TestOnlyRemindersInTheWindowAreEvents(t *testing.T) {
+	ledger := &reminderLedger{}
+	state := t.TempDir()
+	account := &service{state: state, exposed: []string{testCalendar}}
+	inside := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	if _, err := ledger.add(account, testCalendar, "inside", inside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledger.add(account, testCalendar, "after", inside.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	win := window{from: inside.Add(-time.Hour), to: inside.Add(time.Hour), zone: time.UTC}
+	events, err := ledger.eventsWithin(state, win)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("eventsWithin = %+v, %v, want the one reminder of the window", events, err)
+	}
+	if events[0].Title != "inside" || events[0].Calendar != testCalendar || events[0].Origin != originReminder || !events[0].Start.Equal(inside) {
+		t.Fatalf("event = %+v, want the reminder as a reminder event", events[0])
+	}
+}
+
+func TestARemovedReminderIsFoundOnlyByItsIdentifier(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	added, err := ledger.add(account, testCalendar, "call", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, unknownErr := ledger.remove(account, "unknown"); !errors.Is(unknownErr, ErrNotFound) {
+		t.Fatalf("remove of an unknown identifier = %v, want ErrNotFound", unknownErr)
+	}
+	removed, err := ledger.remove(account, added.ID)
+	if err != nil || removed.ID != added.ID {
+		t.Fatalf("remove = %+v, %v, want the reminder removed", removed, err)
+	}
+	listed, err := ledger.list(account)
+	if err != nil || len(listed) != 0 {
+		t.Fatalf("list after removal = %+v, %v, want none", listed, err)
+	}
+}
+
+func TestTheAccountKeepsAtMostTheMaximumNumberOfReminders(t *testing.T) {
+	ledger := &reminderLedger{}
+	account := &service{state: t.TempDir(), exposed: []string{testCalendar}}
+	for range maxReminders {
+		if _, err := ledger.add(account, testCalendar, "call", time.Now()); err != nil {
+			t.Fatalf("add within the maximum = %v", err)
+		}
+	}
+	if _, err := ledger.add(account, testCalendar, "one too many", time.Now()); !errors.Is(err, ErrRemindersFull) {
+		t.Fatalf("add past the maximum = %v, want ErrRemindersFull", err)
+	}
+}

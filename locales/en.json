@@ -50,5 +50,20 @@
   {"id": "calendar.events.occupations_capped", "description": "Notice when the host lists fewer scheduled runs than its window holds", "other": "not every scheduled run of this window is listed: the host lists the first ones only."},
   {"id": "calendar.create.created", "description": "Answer when an event is written", "other": "event created: {{.Title}} at {{.Start}}"},
   {"id": "calendar.create.kept", "description": "Answer when an event is already there and nothing is written", "other": "event already there, nothing written: {{.Title}} at {{.Start}}"},
-  {"id": "calendar.error.occupations_capped", "description": "Error text of the calendar connector", "other": "the host lists too many scheduled runs in this window to tell its free windows: narrow the window."}
+  {"id": "calendar.error.occupations_capped", "description": "Error text of the calendar connector", "other": "the host lists too many scheduled runs in this window to tell its free windows: narrow the window."},
+  {"id": "calendar.op.remind", "description": "Help of the operation calendar remind", "other": "create a reminder for an account at a time, shown among its events; asks the operator each time"},
+  {"id": "calendar.op.reminders", "description": "Help of the operation calendar reminders", "other": "list the reminders of an account"},
+  {"id": "calendar.op.unremind", "description": "Help of the operation calendar unremind", "other": "remove a reminder of an account; reserved to the operator"},
+  {"id": "calendar.param.at", "description": "Help of the at parameter", "other": "the moment of the reminder, as an RFC 3339 time with its zone"},
+  {"id": "calendar.param.reminder", "description": "Help of the reminder parameter", "other": "the identifier of the reminder"},
+  {"id": "calendar.remind.created", "description": "Answer when a reminder is kept", "other": "reminder set: {{.Title}} at {{.At}}"},
+  {"id": "calendar.reminders.empty", "description": "Text when an account has no reminder", "other": "no reminder for this account"},
+  {"id": "calendar.reminders.line", "description": "Line of a reminder in the list", "other": "{{.At}}  {{.Title}}  {{.State}}"},
+  {"id": "calendar.reminders.pending", "description": "State of a reminder not yet due or not yet announced", "other": "waiting"},
+  {"id": "calendar.reminders.fired", "description": "State of a reminder already announced to the operator", "other": "announced"},
+  {"id": "calendar.unremind.removed", "description": "Answer when a reminder is removed", "other": "reminder removed: {{.Title}}"},
+  {"id": "calendar.origin.reminder", "description": "Text of an event that is a reminder", "other": "reminder"},
+  {"id": "calendar.error.remind_at", "description": "Error text of the calendar connector", "other": "the reminder needs a time in RFC 3339, with its zone"},
+  {"id": "calendar.error.reminders_full", "description": "Error text of the calendar connector", "other": "the account already keeps the maximum number of reminders: remove one first"},
+  {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"}
 ]
