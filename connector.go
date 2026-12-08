@@ -122,7 +122,7 @@ func connectorWith() *contracts.Connector {
 		}, messaged(inviteCall)),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:       holds,
-		Forget:      calendarSync.forget,
+		Forget:      reminders.guardForget(calendarSync.forget),
 		Sync:        synced(calendarSync.sync),
 		SyncEvery:   syncEvery,
 		Notify:      reminders.due,

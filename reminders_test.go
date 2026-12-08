@@ -285,3 +285,60 @@ func makeStateDir(t *testing.T, state string) {
 		t.Fatal(err)
 	}
 }
+
+func TestAFailedRenameLeavesNoTemporaryFile(t *testing.T) {
+	state := t.TempDir()
+	if err := os.Mkdir(filepath.Join(state, remindersName), stateDirMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&reminderLedger{}).save(state, nil); err == nil {
+		t.Fatal("save over a directory = nil, want the rename error")
+	}
+	entries, err := os.ReadDir(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != remindersName {
+		t.Fatalf("state directory holds %v after a failed rename, want only the blocking directory", entries)
+	}
+}
+
+func TestRemindWaitsForAnInstanceBeingForgotten(t *testing.T) {
+	ledger := &reminderLedger{}
+	dir := t.TempDir()
+	config := syncConfig(t, dir)
+	state := instanceDir(dir, config.Instance)
+	makeStateDir(t, state)
+	account := &service{state: state, exposed: []string{testCalendar}}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	forgetting := ledger.guardForget(func(context.Context, contracts.ConnectorConfig) error {
+		close(entered)
+		<-release
+		return nil
+	})
+	forgotten := make(chan error, 1)
+	go func() { forgotten <- forgetting(context.Background(), config) }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forget never started")
+	}
+	added := make(chan error, 1)
+	go func() {
+		_, err := ledger.add(account, testCalendar, "call", time.Now().Add(time.Hour))
+		added <- err
+	}()
+	select {
+	case err := <-added:
+		t.Fatalf("a reminder was added while the instance was being forgotten: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if err := <-forgotten; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-added; err != nil {
+		t.Fatalf("add after the forget = %v, want no error", err)
+	}
+}

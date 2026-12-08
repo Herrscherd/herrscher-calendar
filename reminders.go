@@ -94,7 +94,10 @@ func writeInRoot(directory *os.Root, name string, raw []byte) error {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return errors.Join(err, directory.Remove(temp))
 	}
-	return directory.Rename(temp, name)
+	if err := directory.Rename(temp, name); err != nil {
+		return errors.Join(err, directory.Remove(temp))
+	}
+	return nil
 }
 
 func (l *reminderLedger) add(account *service, calendar, title string, moment time.Time) (reminder, error) {
@@ -194,6 +197,14 @@ func (l *reminderLedger) due(_ context.Context, config contracts.ConnectorConfig
 		})
 	}
 	return notices, nil
+}
+
+func (l *reminderLedger) guardForget(forget func(context.Context, contracts.ConnectorConfig) error) func(context.Context, contracts.ConnectorConfig) error {
+	return func(ctx context.Context, config contracts.ConnectorConfig) error {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return forget(ctx, config)
+	}
 }
 
 func (l *reminderLedger) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
