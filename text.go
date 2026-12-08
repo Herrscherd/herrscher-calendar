@@ -79,8 +79,11 @@ func eventLine(view contracts.TextView, event *calendarEvent) string {
 		when += "  " + view.Text("calendar.events.all_day", nil)
 	}
 	source := event.Calendar
-	if event.Origin == contracts.OccupationOriginSchedule {
+	switch event.Origin {
+	case contracts.OccupationOriginSchedule:
 		source = view.Text("calendar.origin.schedule", nil)
+	case originReminder:
+		source = view.Text("calendar.origin.reminder", nil)
 	}
 	return strings.Join([]string{when, title, source}, "  ")
 }
@@ -94,7 +97,7 @@ func createText(view contracts.TextView) (string, error) {
 	if result.Kept {
 		key = "calendar.create.kept"
 	}
-	return view.Text(key, map[string]any{"Title": result.Event.Title, "Start": result.Event.Start.Format(time.RFC3339)}), nil
+	return view.Text(key, map[string]any{placeholderTitle: result.Event.Title, "Start": result.Event.Start.Format(time.RFC3339)}), nil
 }
 
 func freeText(view contracts.TextView) (string, error) {
@@ -133,6 +136,41 @@ func notices(view contracts.TextView) (string, error) {
 		lines = append(lines, view.Text("calendar.events.occupations_capped", nil))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+func remindText(view contracts.TextView) (string, error) {
+	var added reminder
+	if err := json.Unmarshal(view.Data, &added); err != nil {
+		return "", err
+	}
+	return view.Text("calendar.remind.created", map[string]any{placeholderTitle: added.Title, placeholderAt: added.At.Format(time.RFC3339)}), nil
+}
+
+func remindersText(view contracts.TextView) (string, error) {
+	var reminders []reminder
+	if err := json.Unmarshal(view.Data, &reminders); err != nil {
+		return "", err
+	}
+	if len(reminders) == 0 {
+		return view.Text("calendar.reminders.empty", nil), nil
+	}
+	lines := make([]string, 0, len(reminders))
+	for _, item := range reminders {
+		state := view.Text("calendar.reminders.pending", nil)
+		if item.Fired {
+			state = view.Text("calendar.reminders.fired", nil)
+		}
+		lines = append(lines, view.Text("calendar.reminders.line", map[string]any{placeholderAt: item.At.Format(time.RFC3339), placeholderTitle: item.Title, "State": state}))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func unremindText(view contracts.TextView) (string, error) {
+	var removed reminder
+	if err := json.Unmarshal(view.Data, &removed); err != nil {
+		return "", err
+	}
+	return view.Text("calendar.unremind.removed", map[string]any{placeholderTitle: removed.Title}), nil
 }
 
 func withNotice(notice, body string) string {
