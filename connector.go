@@ -16,10 +16,13 @@ const (
 	operationFree      = "free"
 	operationCreate    = "create"
 	operationInvite    = "invite"
+	operationLink      = "link"
 	originCalendar     = "calendar"
 	paramAccount       = "account"
 	paramCalendar      = "calendar"
 	paramEvent         = "event"
+	paramMeeting       = "meeting"
+	paramSession       = "session"
 	paramEmails        = "emails"
 	paramTitle         = "title"
 	maxEventsBytes     = 4 << 20
@@ -112,6 +115,14 @@ func connectorWith() *contracts.Connector {
 			Name: operationUnremind, Help: "calendar.op.unremind", Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{accountParam(), reminderParam()},
 		}, messaged(reminders.forget)).WithText(unremindText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLink, Help: "calendar.op.link", Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				accountParam(),
+				{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true},
+				{Name: paramSession, Help: "calendar.param.session", Role: contracts.ParamValue, Required: true},
+			},
+		}, messaged(prep.link)),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{

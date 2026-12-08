@@ -68,6 +68,9 @@
   {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"},
   {"id": "calendar.setting.mail_instances", "description": "Help of the setting mail_instances", "other": "optional: the mail instances whose messages are linked to the meetings, separated by commas; empty by default, so no mail is read"},
   {"id": "calendar.setting.prep_minutes", "description": "Help of the setting prep_minutes", "other": "optional: how many minutes before a meeting its preparation sheet is posted, 30 by default, between 1 and 720"},
-  {"id": "calendar.notice.meeting_prep", "description": "Notice posted to the operator before a meeting, with its linked mails", "other": "meeting preparation: {{.Title}} starts at {{.At}}, with {{.Mails}} linked mail(s)"},
-  {"id": "calendar.notice.mail_absent", "description": "Notice posted to the operator when a mail instance listed in mail_instances no longer exists", "other": "the mail instance {{.Mail}}, listed in the mail_instances setting of the calendar {{.Calendar}}, no longer exists: it is skipped, remove it from that setting"}
+  {"id": "calendar.notice.meeting_prep", "description": "Notice posted to the operator before a meeting, with its linked mails", "other": "meeting preparation: {{.Title}} starts at {{.At}}, with {{.Mails}} linked mail(s){{if .Sessions}}, linked session(s): {{.Sessions}}{{end}}"},
+  {"id": "calendar.notice.mail_absent", "description": "Notice posted to the operator when a mail instance listed in mail_instances no longer exists", "other": "the mail instance {{.Mail}}, listed in the mail_instances setting of the calendar {{.Calendar}}, no longer exists: it is skipped, remove it from that setting"},
+  {"id": "calendar.op.link", "description": "Operation linking a session to a meeting whose preparation notice was posted", "other": "Link a session to a meeting whose preparation was posted"},
+  {"id": "calendar.param.meeting", "description": "Parameter: the meeting identifier carried by its preparation notice", "other": "The meeting: the identifier carried by its preparation notice"},
+  {"id": "calendar.param.session", "description": "Parameter: the name of the session to link to the meeting", "other": "The name of the session to link to the meeting"}
 ]

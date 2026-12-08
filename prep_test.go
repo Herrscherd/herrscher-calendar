@@ -2,7 +2,11 @@ package calendar
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -179,5 +183,208 @@ func TestPreparedEventsAreBoundedInTheLedger(t *testing.T) {
 	}
 	if len(items) != maxPreparedEvents {
 		t.Fatalf("ledger kept %d events, want %d", len(items), maxPreparedEvents)
+	}
+}
+
+type fakeCalendar struct {
+	mu     sync.Mutex
+	events []googleEvent
+	hits   int
+}
+
+func (f *fakeCalendar) ServeHTTP(writer http.ResponseWriter, _ *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hits++
+	raw, err := json.Marshal(eventsPage{Items: f.events})
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if _, err := writer.Write(raw); err != nil {
+		panic(err)
+	}
+}
+
+func (f *fakeCalendar) set(events ...googleEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = events
+}
+
+func (f *fakeCalendar) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hits
+}
+
+func timedMeeting(id, title string, start time.Time) googleEvent {
+	return googleEvent{ID: id, Status: "confirmed", Summary: title, Transparency: "opaque", Start: googleTime{DateTime: start.Format(time.RFC3339)}, End: googleTime{DateTime: start.Add(time.Hour).Format(time.RFC3339)}}
+}
+
+type prepClock struct {
+	now time.Time
+}
+
+func (c *prepClock) at() time.Time { return c.now }
+
+func newPrepRig(t *testing.T, settings map[string]string, start time.Time) (*prepper, *fakeCalendar, *prepClock, contracts.ConnectorConfig) {
+	t.Helper()
+	calendar := &fakeCalendar{}
+	server := httptest.NewServer(calendar)
+	t.Cleanup(server.Close)
+	clock := &prepClock{now: start}
+	config := prepConfig(t, settings, nil)
+	makeStateDir(t, instanceDir(config.Dir, config.Instance))
+	return &prepper{base: server.URL, now: clock.at}, calendar, clock, config
+}
+
+func preparedKeys(notices []contracts.OperatorNotice) map[string]bool {
+	keys := make(map[string]bool)
+	for _, notice := range notices {
+		if !notice.Withdraw {
+			keys[notice.ID] = true
+		}
+	}
+	return keys
+}
+
+func withdrawnIDs(notices []contracts.OperatorNotice) []string {
+	var ids []string
+	for _, notice := range notices {
+		if notice.Withdraw {
+			ids = append(ids, notice.ID)
+		}
+	}
+	return ids
+}
+
+func TestAMovedMeetingWithdrawsItsNoticeAndAnnouncesTheNewStart(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	meetingAt := now.Add(20 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
+
+	first, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first round = %+v, %v, want one notice", first, err)
+	}
+	oldID := first[0].ID
+	if err := prep.acknowledge(t.Context(), config, nil, []string{oldID}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt.Add(10*time.Minute)))
+	second, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil {
+		t.Fatalf("second round: %v", err)
+	}
+	if ids := withdrawnIDs(second); len(ids) != 1 || ids[0] != oldID {
+		t.Fatalf("withdrawn = %v, want [%s]", ids, oldID)
+	}
+	posted := preparedKeys(second)
+	if len(posted) != 1 || posted[oldID] {
+		t.Fatalf("posted = %v, want exactly the new start", posted)
+	}
+}
+
+func TestACancelledMeetingWithdrawsItsNoticeAndNothingElse(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(20*time.Minute)))
+	first, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first round = %+v, %v, want one notice", first, err)
+	}
+	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set()
+	second, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil {
+		t.Fatalf("second round: %v", err)
+	}
+	if len(second) != 1 || !second[0].Withdraw || second[0].ID != first[0].ID {
+		t.Fatalf("second round = %+v, want only the withdrawal of %s", second, first[0].ID)
+	}
+
+	if err := prep.acknowledge(t.Context(), config, nil, []string{second[0].ID}); err != nil {
+		t.Fatalf("acknowledge withdrawal: %v", err)
+	}
+	clock.now = now.Add(15 * time.Minute)
+	third, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil || len(third) != 0 {
+		t.Fatalf("after the withdrawal was acknowledged = %+v, %v, want nothing", third, err)
+	}
+}
+
+func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBackIsAnnouncedAgain(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	meetingAt := now.Add(20 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
+	first, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set()
+	withdrawal, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	if err := prep.acknowledge(t.Context(), config, nil, []string{withdrawal[0].ID}); err != nil {
+		t.Fatalf("acknowledge withdrawal: %v", err)
+	}
+	clock.now = now.Add(21 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt.Add(5*time.Minute)))
+	back, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil || len(withdrawnIDs(back)) != 0 || len(preparedKeys(back)) != 1 {
+		t.Fatalf("meeting back at its start = %+v, %v, want one new announcement and no withdrawal", back, err)
+	}
+}
+
+func TestALinkedSessionIsListedInTheNextPreparationNotice(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, nil, now)
+	meetingAt := now.Add(20 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
+	first, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
+	account := &service{state: instanceDir(config.Dir, config.Instance)}
+	call := contracts.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: " revue "}}
+	if _, err := prep.link(t.Context(), account, call); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+	clock := &prepClock{now: now.Add(time.Minute)}
+	prep.now = clock.at
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt), timedMeeting("m2", "Autre point", meetingAt.Add(time.Hour)))
+	ledger, err := prep.snapshot(account.state)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m1"}); len(got) != 1 || got[0] != "revue" {
+		t.Fatalf("sessions of the meeting = %v, want [revue]", got)
+	}
+	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m2"}); len(got) != 0 {
+		t.Fatalf("sessions of another meeting = %v, want none", got)
+	}
+}
+
+func TestGoogleIsCalledOncePerRefreshWindowOverAnHour(t *testing.T) {
+	start := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, nil, start)
+	calendar.set(timedMeeting("m1", "Point budget", start.Add(45*time.Minute)))
+	for minute := range 60 {
+		clock.now = start.Add(time.Duration(minute) * time.Minute)
+		if _, err := prep.due(t.Context(), config, tokenSecrets(t)); err != nil {
+			t.Fatalf("due at minute %d: %v", minute, err)
+		}
+	}
+	if got, want := calendar.count(), 6; got != want {
+		t.Fatalf("Google was called %d times over an hour, want %d (one per %v)", got, want, prepRefresh)
 	}
 }
