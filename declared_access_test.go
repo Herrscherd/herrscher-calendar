@@ -16,6 +16,8 @@ func TestEachOperationDeclaresTheConnectionAndLevelItReaches(t *testing.T) {
 		operationRemind:    {Resource: contracts.ResourceConnection, Level: contracts.LevelWrite},
 		operationInvite:    {Resource: contracts.ResourceConnection, Level: contracts.LevelAdmin},
 		operationUnremind:  {Resource: contracts.ResourceConnection, Level: contracts.LevelAdmin},
+		operationLink:      {Resource: contracts.ResourceConnection, Level: contracts.LevelAdmin},
+		operationUnlink:    {Resource: contracts.ResourceConnection, Level: contracts.LevelAdmin},
 	}
 	operations := Connector().Operations()
 	if len(operations) != len(want) {

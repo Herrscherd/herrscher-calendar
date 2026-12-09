@@ -43,6 +43,7 @@
   {"id": "calendar.error.title_invalid", "description": "Error text of the calendar connector", "other": "The event needs a title."},
   {"id": "calendar.error.invitee_invalid", "description": "Error text of the calendar connector", "other": "The invitees must be email addresses separated by commas, fifty at most."},
   {"id": "calendar.error.access_denied", "description": "Error text of the calendar connector", "other": "Google Calendar refuses this operation on that calendar: it is read only, or the rights are missing."},
+  {"id": "calendar.error.link_session", "description": "Error text of the calendar connector when the session to link is not a valid name", "other": "Name the session to link with letters, digits, dashes or underscores, 64 characters at most."},
   {"id": "calendar.error.event_changed", "description": "Error text of the calendar connector", "other": "Google Calendar refused the change because the event changed meanwhile: read it again."},
   {"id": "calendar.error.quota_exceeded", "description": "Error text of the calendar connector", "other": "Google Calendar refused the call because its request quota is spent: try again later."},
   {"id": "calendar.error.event_unversioned", "description": "Error text of the calendar connector", "other": "Google Calendar sent the event without the version needed to change it: no invitation was sent."},
@@ -65,5 +66,13 @@
   {"id": "calendar.origin.reminder", "description": "Text of an event that is a reminder", "other": "reminder"},
   {"id": "calendar.error.remind_at", "description": "Error text of the calendar connector", "other": "the reminder needs a time in RFC 3339, with its zone"},
   {"id": "calendar.error.reminders_full", "description": "Error text of the calendar connector", "other": "the account already keeps the maximum number of reminders: remove one first"},
-  {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"}
+  {"id": "calendar.notice.reminder_due", "description": "Notice posted to the operator when a reminder is due", "other": "reminder: {{.Title}} (set for {{.At}})"},
+  {"id": "calendar.setting.mail_instances", "description": "Help of the setting mail_instances", "other": "optional: the mail instances whose messages are linked to the meetings, separated by commas; empty by default, so no mail is read"},
+  {"id": "calendar.setting.prep_minutes", "description": "Help of the setting prep_minutes", "other": "optional: how many minutes before a meeting its preparation sheet is posted, 30 by default, between 1 and 720"},
+  {"id": "calendar.notice.meeting_prep", "description": "Notice posted to the operator before a meeting, with its linked mails", "other": "meeting preparation: {{.Title}} starts at {{.At}}, with {{.Mails}} linked mail(s){{if .Sessions}}, linked session(s): {{.Sessions}}{{end}}"},
+  {"id": "calendar.notice.mail_absent", "description": "Notice posted to the operator when a mail instance listed in mail_instances no longer exists", "other": "the mail instance {{.Mail}}, listed in the mail_instances setting of the calendar {{.Calendar}}, no longer exists: it is skipped, remove it from that setting"},
+  {"id": "calendar.op.link", "description": "Operation linking a named session to a meeting whose preparation notice was posted", "other": "Link the named session to a meeting whose preparation was posted"},
+  {"id": "calendar.op.unlink", "description": "Operation unlinking a named session from a meeting whose preparation notice was posted", "other": "Unlink the named session from a meeting whose preparation was posted"},
+  {"id": "calendar.param.meeting", "description": "Parameter: the meeting identifier carried by its preparation notice", "other": "The meeting: the identifier carried by its preparation notice"},
+  {"id": "calendar.param.session", "description": "Help of the parameter session", "other": "the session to link to the meeting, named with letters, digits, dashes or underscores"}
 ]
