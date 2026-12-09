@@ -1,7 +1,9 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/Herrscherd/herrscher-contracts v0.71.0 h1:WbZ2Ppg8dBgHF/MNKIfK13zzmEXw5PfgNrLZN2GvDOY=
-github.com/Herrscherd/herrscher-contracts v0.71.0/go.mod h1:au3JKhMh6aR9J9BSL5HFs1yh3wGnqiJlieYC+waYOsg=
+github.com/Herrscherd/herrscher-contracts v0.71.1-0.20261209012616-9e1166c2a996 h1:Io/OiueHv96xbJj66R3ulGJaQbtELHv/y/UoA5W/s64=
+github.com/Herrscherd/herrscher-contracts v0.71.1-0.20261209012616-9e1166c2a996/go.mod h1:au3JKhMh6aR9J9BSL5HFs1yh3wGnqiJlieYC+waYOsg=
+github.com/Herrscherd/herrscher-mail v0.2.1-0.20261209012659-88b9738dd3a3 h1:odJ7eIZFHeVx1HqXcJ2Tc1W+LfgrUzObpj8SP/5gyj0=
+github.com/Herrscherd/herrscher-mail v0.2.1-0.20261209012659-88b9738dd3a3/go.mod h1:y44BZwbDmyqTPBYhcQJpcQUg5RQ3zlEhvLFDs1M86iY=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=

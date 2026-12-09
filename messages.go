@@ -16,6 +16,7 @@ const (
 	keyTooManyPages      = "calendar.error.too_many_pages"
 	keyCalendarHidden    = "calendar.error.calendar_hidden"
 	keyWindowInvalid     = "calendar.error.window_invalid"
+	keyLinkSession       = "calendar.error.link_session"
 	keyWindowTooLong     = "calendar.error.window_too_long"
 	keyZoneUnknown       = "calendar.error.zone_unknown"
 	keyMinutesInvalid    = "calendar.error.minutes_invalid"
@@ -87,6 +88,8 @@ func messageMappings() []messageMapping {
 		{ErrOccupationsCapped, keyOccupationsCapped},
 		{ErrRemindAt, keyRemindAt},
 		{ErrRemindersFull, keyRemindersFull},
+		{ErrPrepMinutes, keySettingInvalid},
+		{ErrLinkSession, keyLinkSession},
 	}
 }
 
