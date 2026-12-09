@@ -11,19 +11,32 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
-type recordingBroker struct {
-	calendar contracts.ConnectorName
-	queries  []contracts.MailSearchQuery
-	found    []contracts.MailMetadata
-	err      error
+type mailPeer struct {
+	queries []mailapi.MailSearchQuery
+	found   []mailapi.MailMetadata
+	err     error
 }
 
-func (b *recordingBroker) SearchPermittedMail(_ context.Context, calendar contracts.ConnectorName, query contracts.MailSearchQuery) ([]contracts.MailMetadata, error) {
-	b.calendar = calendar
-	b.queries = append(b.queries, query)
-	return b.found, b.err
+func (m *mailPeer) SearchMailMetadata(_ context.Context, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
+	m.queries = append(m.queries, query)
+	return m.found, m.err
+}
+
+type peerTable struct {
+	peers map[string]any
+	asked []string
+}
+
+func (t *peerTable) Peer(_ context.Context, name contracts.ConnectorName) (any, error) {
+	t.asked = append(t.asked, name.String())
+	value, held := t.peers[name.String()]
+	if !held {
+		return nil, &contracts.PeerAbsentError{Peer: name}
+	}
+	return value, nil
 }
 
 func mustName(t *testing.T, raw string) contracts.ConnectorName {
@@ -35,9 +48,9 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 	return name
 }
 
-func prepConfig(t *testing.T, settings map[string]string, mail contracts.MailMetadataBroker) contracts.ConnectorConfig {
+func prepConfig(t *testing.T, settings map[string]string, peers contracts.PeerResolver) contracts.ConnectorConfig {
 	t.Helper()
-	return contracts.ConnectorConfig{Instance: mustName(t, "agenda"), Dir: t.TempDir(), Settings: contracts.PluginConfig{Settings: settings}, Mail: mail}
+	return contracts.ConnectorConfig{Instance: mustName(t, "agenda"), Dir: t.TempDir(), Settings: contracts.PluginConfig{Settings: settings}, Peers: peers}
 }
 
 func TestPrepLeadIsThirtyMinutesUnlessTheOperatorSetsItWithinBounds(t *testing.T) {
@@ -94,52 +107,70 @@ func TestAMeetingIsPreparedOnlyInsideTheLeadWindow(t *testing.T) {
 	}
 }
 
-func TestNoMailBrokerMeansNoSearch(t *testing.T) {
-	config := prepConfig(t, nil, nil)
+func TestNoDeclaredMailInstanceMeansNoCall(t *testing.T) {
+	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
+	config := prepConfig(t, nil, peers)
 	event := calendarEvent{Title: "Point budget", Start: time.Now().Add(10 * time.Minute)}
 	answer, err := linkedMails(context.Background(), config, event, []string{"ana@example.test"})
 	if err != nil {
-		t.Fatalf("linkedMails without a broker: %v", err)
+		t.Fatalf("linkedMails without a declared instance: %v", err)
 	}
-	if len(answer.mails) != 0 || len(answer.absent) != 0 {
-		t.Fatalf("linkedMails without a broker = %+v, want nothing", answer)
+	if len(answer.mails) != 0 || len(answer.absent) != 0 || answer.searched || len(peers.asked) != 0 {
+		t.Fatalf("linkedMails without a declared instance = %+v asking %v, want nothing", answer, peers.asked)
 	}
 }
 
-func TestLinkedMailsAskTheCalendarInstanceAndKeepOnlyRelatedMail(t *testing.T) {
+func TestLinkedMailsAskTheDeclaredInstanceAndKeepOnlyRelatedMail(t *testing.T) {
 	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	related := contracts.MailMetadata{ID: "m1", Subject: "Re: Point budget", From: "ana@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
-	unrelated := contracts.MailMetadata{ID: "m2", Subject: "Point budget", From: "stranger@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
-	broker := &recordingBroker{found: []contracts.MailMetadata{related, unrelated}}
-	config := prepConfig(t, nil, broker)
+	related := mailapi.MailMetadata{ID: "m1", Subject: "Re: Point budget", From: "ana@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
+	unrelated := mailapi.MailMetadata{ID: "m2", Subject: "Point budget", From: "stranger@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
+	gmail := &mailPeer{found: []mailapi.MailMetadata{related, unrelated}}
+	peers := &peerTable{peers: map[string]any{"gmail": gmail}}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
 	event := calendarEvent{Title: "Point budget", Start: start}
-	attendees := []string{"ana@example.test", "op@example.test"}
-
-	answer, err := linkedMails(context.Background(), config, event, attendees)
+	answer, err := linkedMails(context.Background(), config, event, []string{"ana@example.test", "op@example.test"})
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
-	if broker.calendar != config.Instance {
-		t.Fatalf("searched on calendar %v, want %v", broker.calendar, config.Instance)
-	}
-	if len(broker.queries) != 1 || broker.queries[0].Subject != "Point budget" || broker.queries[0].Limit != maxLinkedMails {
-		t.Fatalf("queries = %+v, want one search on the title with the linked mail limit", broker.queries)
+	if len(gmail.queries) != 1 || gmail.queries[0].Subject != "Point budget" || gmail.queries[0].Limit != maxLinkedMails {
+		t.Fatalf("queries = %+v, want one search on the title with the linked mail limit", gmail.queries)
 	}
 	if len(answer.mails) != 1 || answer.mails[0].ID != "m1" {
 		t.Fatalf("linked mails = %+v, want only m1", answer.mails)
 	}
 }
 
-func TestAnAbsentListedInstanceIsReportedBesideTheResults(t *testing.T) {
-	absent := &contracts.PermittedMailAbsentError{Instance: mustName(t, "gmail-old")}
-	broker := &recordingBroker{err: errors.Join(absent)}
-	config := prepConfig(t, nil, broker)
+func TestAnAbsentDeclaredInstanceIsReportedBesideTheResults(t *testing.T) {
+	peers := &peerTable{peers: make(map[string]any)}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail-old"}, peers)
 	answer, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, nil)
 	if err != nil {
 		t.Fatalf("an absent instance must not fail the preparation: %v", err)
 	}
 	if len(answer.absent) != 1 || answer.absent[0] != "gmail-old" {
 		t.Fatalf("absent = %v, want [gmail-old]", answer.absent)
+	}
+}
+
+func TestAnUnlistedInstanceIsNeverQueried(t *testing.T) {
+	other := &mailPeer{}
+	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}, "autre": other}}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
+	if _, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, nil); err != nil {
+		t.Fatalf("linkedMails: %v", err)
+	}
+	if len(peers.asked) != 1 || peers.asked[0] != "gmail" || len(other.queries) != 0 {
+		t.Fatalf("asked %v and searched the unlisted instance %d times, want only gmail", peers.asked, len(other.queries))
+	}
+}
+
+func TestMailInstancesAreTheDeclaredPeers(t *testing.T) {
+	names, err := declaredMailInstances(contracts.PluginConfig{Settings: map[string]string{settingMailInstances: "gmail, gmail-old,"}})
+	if err != nil || len(names) != 2 || names[0].String() != "gmail" || names[1].String() != "gmail-old" {
+		t.Fatalf("declared = %v (%v), want gmail and gmail-old", names, err)
+	}
+	if _, err := declaredMailInstances(contracts.PluginConfig{Settings: map[string]string{settingMailInstances: "Bad Name!"}}); err == nil {
+		t.Fatal("an invalid instance name must be refused")
 	}
 }
 

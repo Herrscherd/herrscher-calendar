@@ -133,13 +133,14 @@ func connectorWith() *contracts.Connector {
 			},
 		}, messaged(inviteCall)),
 	).WithHooks(contracts.ConnectorHooks{
-		Holds:       holds,
-		Forget:      reminders.guardForget(calendarSync.forget),
-		Sync:        synced(calendarSync.sync),
-		SyncEvery:   syncEvery,
-		Notify:      notifyBoth(reminders, prep),
-		NotifyEvery: remindEvery,
-		Acknowledge: acknowledgeBoth(reminders, prep),
+		DeclarePeers: declaredMailInstances,
+		Holds:        holds,
+		Forget:       reminders.guardForget(calendarSync.forget),
+		Sync:         synced(calendarSync.sync),
+		SyncEvery:    syncEvery,
+		Notify:       notifyBoth(reminders, prep),
+		NotifyEvery:  remindEvery,
+		Acknowledge:  acknowledgeBoth(reminders, prep),
 	})
 }
 

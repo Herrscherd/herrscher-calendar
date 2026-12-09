@@ -13,6 +13,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
 const (
@@ -64,8 +65,9 @@ type prepper struct {
 }
 
 type linkedAnswer struct {
-	mails  []contracts.MailMetadata
-	absent []string
+	mails    []mailapi.MailMetadata
+	absent   []string
+	searched bool
 }
 
 func prepLead(config contracts.ConnectorConfig) (time.Duration, error) {
@@ -205,7 +207,7 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		if err != nil {
 			return dueRound{}, err
 		}
-		round.searched = round.searched || config.Mail != nil
+		round.searched = round.searched || answer.searched
 		round.absent = append(round.absent, answer.absent...)
 		round.notices = append(round.notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
 	}
@@ -282,47 +284,70 @@ func prepKey(event calendarEvent) string {
 	return event.Calendar + "|" + event.ID + "|" + event.Start.UTC().Format(time.RFC3339)
 }
 
-func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, attendees []string) (linkedAnswer, error) {
-	if config.Mail == nil {
-		return linkedAnswer{}, nil
+func declaredMailInstances(settings contracts.PluginConfig) ([]contracts.ConnectorName, error) {
+	var names []contracts.ConnectorName
+	for _, raw := range strings.Split(settings.Get(settingMailInstances), ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		name, err := contracts.ParseConnectorName(raw)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, name)
 	}
-	query := contracts.MailSearchQuery{Subject: event.Title, From: event.Start.Add(-relatedMailWindow), To: event.Start, Limit: maxLinkedMails}
-	found, err := config.Mail.SearchPermittedMail(ctx, config.Instance, query)
-	absent := absentInstances(err)
-	if err != nil && len(absent) == 0 {
+	return names, nil
+}
+
+func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, attendees []string) (linkedAnswer, error) {
+	instances, err := declaredMailInstances(config.Settings)
+	if err != nil {
 		return linkedAnswer{}, err
 	}
-	var related []contracts.MailMetadata
-	for _, mail := range found {
+	if len(instances) == 0 || config.Peers == nil {
+		return linkedAnswer{}, nil
+	}
+	query := mailapi.MailSearchQuery{Subject: event.Title, From: event.Start.Add(-relatedMailWindow), To: event.Start, Limit: maxLinkedMails}
+	var batches [][]mailapi.MailMetadata
+	var absent []string
+	for _, instance := range instances {
+		found, err := searchMail(ctx, config.Peers, instance, query)
+		if errors.Is(err, contracts.ErrPeerAbsent) {
+			absent = append(absent, instance.String())
+			continue
+		}
+		if err != nil {
+			return linkedAnswer{}, err
+		}
+		batches = append(batches, found)
+	}
+	var related []mailapi.MailMetadata
+	for _, mail := range mailapi.MergeMailMetadata(batches, maxLinkedMails) {
 		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
 			related = append(related, mail)
 		}
 	}
-	return linkedAnswer{mails: related, absent: absent}, nil
+	return linkedAnswer{mails: related, absent: absent, searched: true}, nil
 }
 
-func summaryOf(mail contracts.MailMetadata) mailSummary {
+var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
+
+func searchMail(ctx context.Context, peers contracts.PeerResolver, instance contracts.ConnectorName, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
+	peer, err := peers.Peer(ctx, instance)
+	if err != nil {
+		return nil, err
+	}
+	searcher, ok := peer.(mailapi.MetadataSearcher)
+	if !ok {
+		return nil, errNotMailSearcher
+	}
+	return searcher.SearchMailMetadata(ctx, query)
+}
+
+func summaryOf(mail mailapi.MailMetadata) mailSummary {
 	participants := append([]string{mail.From}, mail.Recipients...)
 	return mailSummary{Thread: mail.Thread, Subject: mail.Subject, Participants: participants, Date: mail.Date}
-}
-
-func absentInstances(err error) []string {
-	if err == nil {
-		return nil
-	}
-	var joined interface{ Unwrap() []error }
-	if errors.As(err, &joined) {
-		var names []string
-		for _, inner := range joined.Unwrap() {
-			names = append(names, absentInstances(inner)...)
-		}
-		return names
-	}
-	var absent *contracts.PermittedMailAbsentError
-	if errors.As(err, &absent) {
-		return []string{absent.Instance.String()}
-	}
-	return nil
 }
 
 func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, absentNow []string) []contracts.OperatorNotice {
