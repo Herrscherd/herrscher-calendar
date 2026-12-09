@@ -187,6 +187,42 @@ func TestAnAbsentInstanceIsNotifiedOnceUntilItIsAcknowledged(t *testing.T) {
 	}
 }
 
+func TestAnAbsentInstanceIsNotifiedAgainWhenItIsAbsentAfterBeingFound(t *testing.T) {
+	config := prepConfig(t, nil, nil)
+	state := instanceDir(config.Dir, config.Instance)
+	makeStateDir(t, state)
+	var prep prepper
+	absentRound := dueRound{searched: true, absent: []string{"gmail-old"}}
+	presentRound := dueRound{searched: true}
+	noticesFor := func(round dueRound) []contracts.OperatorNotice {
+		t.Helper()
+		ledger, err := prep.load(state)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		notices, err := prep.absenceNotices(state, config, ledger, round)
+		if err != nil {
+			t.Fatalf("absenceNotices: %v", err)
+		}
+		return notices
+	}
+	if got := noticesFor(absentRound); len(got) != 1 {
+		t.Fatalf("first absence: %d notices, want 1", len(got))
+	}
+	if err := prep.acknowledge(context.Background(), config, nil, []string{absentPrefix + "gmail-old"}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+	if got := noticesFor(absentRound); len(got) != 0 {
+		t.Fatalf("still absent after acknowledgement: %d notices, want 0", len(got))
+	}
+	if got := noticesFor(presentRound); len(got) != 0 {
+		t.Fatalf("found again: %d notices, want 0", len(got))
+	}
+	if got := noticesFor(absentRound); len(got) != 1 {
+		t.Fatalf("absent again after being found: %d notices, want 1", len(got))
+	}
+}
+
 func TestPreparationIsNotRepostedOnceAcknowledged(t *testing.T) {
 	config := prepConfig(t, nil, nil)
 	makeStateDir(t, instanceDir(config.Dir, config.Instance))
