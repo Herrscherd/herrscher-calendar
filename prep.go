@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,8 +40,10 @@ const (
 // ErrPrepMinutes reports a prep_minutes setting that is not a whole number of minutes between 1 and 720.
 var ErrPrepMinutes = errors.New("the prep_minutes setting is not a number of minutes between 1 and 720")
 
-// ErrLinkNeedsSession reports a link or unlink invoked outside a session: only a session can name itself as the one to link.
-var ErrLinkNeedsSession = errors.New("the meeting link needs the session that calls it, the operator outside a session cannot link")
+// ErrLinkSession reports a link or unlink whose session is not a name of letters, digits, dashes or underscores, 64 characters at most.
+var ErrLinkSession = errors.New("the session to link must be a name of letters, digits, dashes or underscores, 64 characters at most")
+
+var sessionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 type prepLedgerDocument struct {
 	Prepared   []string      `json:"prepared,omitempty"`
@@ -456,13 +459,14 @@ func (p *prepper) unlink(_ context.Context, account *service, call contracts.Ope
 
 func sessionLinkOf(account *service, call contracts.OperationCall) (sessionLink, error) {
 	meeting, _ := call.Value(paramMeeting)
+	session, _ := call.Value(paramSession)
 	if account.state == "" {
 		return sessionLink{}, ErrNoStateDir
 	}
-	if call.Caller == "" {
-		return sessionLink{}, ErrLinkNeedsSession
+	if !sessionNamePattern.MatchString(session) {
+		return sessionLink{}, ErrLinkSession
 	}
-	return sessionLink{Event: eventOf(meeting), Session: call.Caller}, nil
+	return sessionLink{Event: eventOf(meeting), Session: session}, nil
 }
 
 func (p *prepper) update(state string, edit func(*prepLedgerDocument) bool) error {

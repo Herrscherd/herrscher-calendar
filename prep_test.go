@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -421,7 +422,7 @@ func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBack
 }
 
 func linkCall(meeting, session string) contracts.OperationCall {
-	return contracts.OperationCall{Values: map[string]string{paramMeeting: meeting}, Caller: session}
+	return contracts.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: session}}
 }
 
 func TestALinkedSessionIsListedInTheNoticeOfItsMeeting(t *testing.T) {
@@ -468,7 +469,7 @@ func TestAMovedMeetingKeepsItsLinkedSessions(t *testing.T) {
 	}
 }
 
-func TestUnlinkRemovesOnlyTheCallingSessionOfItsMeeting(t *testing.T) {
+func TestUnlinkRemovesOnlyTheNamedSessionOfItsMeeting(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	prep, calendar, _, config := newPrepRig(t, now)
 	meetingAt := now.Add(20 * time.Minute)
@@ -482,7 +483,7 @@ func TestUnlinkRemovesOnlyTheCallingSessionOfItsMeeting(t *testing.T) {
 		}
 	}
 	if _, err := prep.unlink(t.Context(), account, linkCall(first, "autre")); err != nil {
-		t.Fatalf("unlink from another session: %v", err)
+		t.Fatalf("unlink of a session that is not linked: %v", err)
 	}
 	if _, err := prep.unlink(t.Context(), account, linkCall(first, "revue")); err != nil {
 		t.Fatalf("unlink: %v", err)
@@ -499,23 +500,47 @@ func TestUnlinkRemovesOnlyTheCallingSessionOfItsMeeting(t *testing.T) {
 	}
 }
 
-func TestLinkingNeedsTheSessionThatCalls(t *testing.T) {
+func TestAnUnlinkedSessionIsNoLongerListedInTheNotice(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, now)
+	meetingAt := now.Add(20 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
+	first := mustDue(t, prep, config)
+	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
+	account := &service{state: instanceDir(config.Dir, config.Instance)}
+	if _, err := prep.link(t.Context(), account, linkCall(meeting, "revue")); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if _, err := prep.unlink(t.Context(), account, linkCall(meeting, "revue")); err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt.Add(10*time.Minute)))
+	for _, notice := range mustDue(t, prep, config) {
+		if notice.Withdraw {
+			continue
+		}
+		if notice.Params[placeholderSessions] == "revue" {
+			t.Fatalf("notice after unlink still lists the session revue: %+v", notice)
+		}
+	}
+}
+
+func TestLinkRefusesASessionNameThatIsEmptyOrMalformed(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	prep, _, _, config := newPrepRig(t, now)
 	account := &service{state: instanceDir(config.Dir, config.Instance)}
 	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: now.Add(time.Hour)})
-	if _, err := prep.link(t.Context(), account, linkCall(meeting, "")); !errors.Is(err, ErrLinkNeedsSession) {
-		t.Fatalf("link from the operator outside a session: %v, want ErrLinkNeedsSession", err)
+	for _, session := range []string{"", "-revue", "revue session", "revue/x", strings.Repeat("a", 65)} {
+		if _, err := prep.link(t.Context(), account, linkCall(meeting, session)); !errors.Is(err, ErrLinkSession) {
+			t.Fatalf("link of the session %q: %v, want ErrLinkSession", session, err)
+		}
 	}
-	if _, err := prep.unlink(t.Context(), account, linkCall(meeting, "")); !errors.Is(err, ErrLinkNeedsSession) {
-		t.Fatalf("unlink from the operator outside a session: %v, want ErrLinkNeedsSession", err)
-	}
-	ledger, err := prep.snapshot(account.state)
-	if err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
-	if len(ledger.Links) != 0 {
-		t.Fatalf("a refused link was recorded: %+v", ledger.Links)
+	if _, err := prep.link(t.Context(), account, linkCall(meeting, strings.Repeat("a", 64))); err != nil {
+		t.Fatalf("link of a 64-character session name: %v", err)
 	}
 }
 
