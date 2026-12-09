@@ -78,11 +78,11 @@ func connectorWith() *contracts.Connector {
 	prep := &prepper{}
 	return contracts.NewConnector(Family, kinds(), buildFactory,
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationCalendars, Help: "calendar.op.calendars", Effect: contracts.EffectRead,
+			Name: operationCalendars, Help: "calendar.op.calendars", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{accountParam()},
 		}, messaged(listCalendars)).WithText(calendarsText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationEvents, Help: "calendar.op.events", Effect: contracts.EffectRead,
+			Name: operationEvents, Help: "calendar.op.events", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
 			},
@@ -90,7 +90,7 @@ func connectorWith() *contracts.Connector {
 			Occupations:  &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(listEvents(reminders))).WithText(eventsText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationFree, Help: "calendar.op.free", Effect: contracts.EffectRead,
+			Name: operationFree, Help: "calendar.op.free", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
@@ -98,26 +98,26 @@ func connectorWith() *contracts.Connector {
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(freeSlots(reminders))).WithText(freeText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationCreate, Help: "calendar.op.create", Effect: contracts.EffectWrite, Proposable: true,
+			Name: operationCreate, Help: "calendar.op.create", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(createEventCall)).WithText(createText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationRemind, Help: "calendar.op.remind", Effect: contracts.EffectWrite, Proposable: true,
+			Name: operationRemind, Help: "calendar.op.remind", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
 		}, messaged(reminders.remember)).WithText(remindText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationReminders, Help: "calendar.op.reminders", Effect: contracts.EffectRead,
+			Name: operationReminders, Help: "calendar.op.reminders", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{accountParam()},
 		}, messaged(reminders.listed)).WithText(remindersText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationUnremind, Help: "calendar.op.unremind", Effect: contracts.EffectAdmin,
+			Name: operationUnremind, Help: "calendar.op.unremind", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{accountParam(), reminderParam()},
 		}, messaged(reminders.forget)).WithText(unremindText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationLink, Help: "calendar.op.link", Effect: contracts.EffectAdmin,
+			Name: operationLink, Help: "calendar.op.link", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
 				accountParam(),
 				{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true},
@@ -125,7 +125,7 @@ func connectorWith() *contracts.Connector {
 			},
 		}, messaged(prep.link)),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationUnlink, Help: "calendar.op.unlink", Effect: contracts.EffectAdmin,
+			Name: operationUnlink, Help: "calendar.op.unlink", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
 				accountParam(),
 				{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true},
@@ -133,7 +133,7 @@ func connectorWith() *contracts.Connector {
 			},
 		}, messaged(prep.unlink)),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationInvite, Help: "calendar.op.invite", Effect: contracts.EffectAdmin,
+			Name: operationInvite, Help: "calendar.op.invite", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
 				accountParam(),
 				calendarParam(),
