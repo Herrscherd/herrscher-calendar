@@ -228,15 +228,24 @@ type prepClock struct {
 
 func (c *prepClock) at() time.Time { return c.now }
 
-func newPrepRig(t *testing.T, settings map[string]string, start time.Time) (*prepper, *fakeCalendar, *prepClock, contracts.ConnectorConfig) {
+func newPrepRig(t *testing.T, start time.Time) (*prepper, *fakeCalendar, *prepClock, contracts.ConnectorConfig) {
 	t.Helper()
 	calendar := &fakeCalendar{}
 	server := httptest.NewServer(calendar)
 	t.Cleanup(server.Close)
 	clock := &prepClock{now: start}
-	config := prepConfig(t, settings, nil)
+	config := prepConfig(t, nil, nil)
 	makeStateDir(t, instanceDir(config.Dir, config.Instance))
 	return &prepper{base: server.URL, now: clock.at}, calendar, clock, config
+}
+
+func mustDue(t *testing.T, prep *prepper, config contracts.ConnectorConfig) []contracts.OperatorNotice {
+	t.Helper()
+	notices, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if err != nil {
+		t.Fatalf("due: %v", err)
+	}
+	return notices
 }
 
 func preparedKeys(notices []contracts.OperatorNotice) map[string]bool {
@@ -261,7 +270,7 @@ func withdrawnIDs(notices []contracts.OperatorNotice) []string {
 
 func TestAMovedMeetingWithdrawsItsNoticeAndAnnouncesTheNewStart(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	prep, calendar, clock, config := newPrepRig(t, now)
 	meetingAt := now.Add(20 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
 
@@ -270,7 +279,7 @@ func TestAMovedMeetingWithdrawsItsNoticeAndAnnouncesTheNewStart(t *testing.T) {
 		t.Fatalf("first round = %+v, %v, want one notice", first, err)
 	}
 	oldID := first[0].ID
-	if err := prep.acknowledge(t.Context(), config, nil, []string{oldID}); err != nil {
+	if err = prep.acknowledge(t.Context(), config, nil, []string{oldID}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
 
@@ -291,13 +300,13 @@ func TestAMovedMeetingWithdrawsItsNoticeAndAnnouncesTheNewStart(t *testing.T) {
 
 func TestACancelledMeetingWithdrawsItsNoticeAndNothingElse(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	prep, calendar, clock, config := newPrepRig(t, now)
 	calendar.set(timedMeeting("m1", "Point budget", now.Add(20*time.Minute)))
 	first, err := prep.due(t.Context(), config, tokenSecrets(t))
 	if err != nil || len(first) != 1 {
 		t.Fatalf("first round = %+v, %v, want one notice", first, err)
 	}
-	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
+	if err = prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
 
@@ -311,7 +320,7 @@ func TestACancelledMeetingWithdrawsItsNoticeAndNothingElse(t *testing.T) {
 		t.Fatalf("second round = %+v, want only the withdrawal of %s", second, first[0].ID)
 	}
 
-	if err := prep.acknowledge(t.Context(), config, nil, []string{second[0].ID}); err != nil {
+	if err = prep.acknowledge(t.Context(), config, nil, []string{second[0].ID}); err != nil {
 		t.Fatalf("acknowledge withdrawal: %v", err)
 	}
 	clock.now = now.Add(15 * time.Minute)
@@ -323,16 +332,16 @@ func TestACancelledMeetingWithdrawsItsNoticeAndNothingElse(t *testing.T) {
 
 func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBackIsAnnouncedAgain(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	prep, calendar, clock, config := newPrepRig(t, nil, now)
+	prep, calendar, clock, config := newPrepRig(t, now)
 	meetingAt := now.Add(20 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
-	first, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	first := mustDue(t, prep, config)
 	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
 	clock.now = now.Add(10 * time.Minute)
 	calendar.set()
-	withdrawal, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	withdrawal := mustDue(t, prep, config)
 	if err := prep.acknowledge(t.Context(), config, nil, []string{withdrawal[0].ID}); err != nil {
 		t.Fatalf("acknowledge withdrawal: %v", err)
 	}
@@ -346,10 +355,10 @@ func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBack
 
 func TestALinkedSessionIsListedInTheNextPreparationNotice(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	prep, calendar, _, config := newPrepRig(t, nil, now)
+	prep, calendar, _, config := newPrepRig(t, now)
 	meetingAt := now.Add(20 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
-	first, _ := prep.due(t.Context(), config, tokenSecrets(t))
+	first := mustDue(t, prep, config)
 	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
 	account := &service{state: instanceDir(config.Dir, config.Instance)}
 	call := contracts.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: " revue "}}
@@ -376,7 +385,7 @@ func TestALinkedSessionIsListedInTheNextPreparationNotice(t *testing.T) {
 
 func TestGoogleIsCalledOncePerRefreshWindowOverAnHour(t *testing.T) {
 	start := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
-	prep, calendar, clock, config := newPrepRig(t, nil, start)
+	prep, calendar, clock, config := newPrepRig(t, start)
 	calendar.set(timedMeeting("m1", "Point budget", start.Add(45*time.Minute)))
 	for minute := range 60 {
 		clock.now = start.Add(time.Duration(minute) * time.Minute)

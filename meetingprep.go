@@ -7,8 +7,6 @@ import (
 
 const relatedMailWindow = 14 * 24 * time.Hour
 
-var subjectPrefixes = []string{"re:", "fwd:", "fw:", "tr:"}
-
 type mailSummary struct {
 	Thread       string
 	Subject      string
@@ -18,9 +16,10 @@ type mailSummary struct {
 
 func normalizeSubject(subject string) string {
 	normalized := strings.Join(strings.Fields(strings.ToLower(subject)), " ")
+	prefixes := []string{"re:", "fwd:", "fw:", "tr:"}
 	for stripped := true; stripped; {
 		stripped = false
-		for _, prefix := range subjectPrefixes {
+		for _, prefix := range prefixes {
 			if rest, found := strings.CutPrefix(normalized, prefix); found {
 				normalized = strings.TrimSpace(rest)
 				stripped = true

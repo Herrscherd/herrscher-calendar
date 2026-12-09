@@ -133,15 +133,9 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil {
 		return nil, err
 	}
-	events := make([]calendarEvent, len(raws))
-	present := make(map[string]bool, len(raws))
-	for index := range raws {
-		event, err := convertEvent(raws[index], time.Local)
-		if err != nil {
-			return nil, err
-		}
-		events[index] = event
-		present[prepKey(event)] = true
+	events, present, err := convertEvents(raws)
+	if err != nil {
+		return nil, err
 	}
 	withdrawn, err := p.reconcileLive(state, now, present)
 	if err != nil {
@@ -155,8 +149,49 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	for _, key := range withdrawn {
 		notices = append(notices, withdrawNotice(key))
 	}
-	var absentNow []string
-	searched := false
+	round, err := dueMeetings(ctx, config, raws, events, ledger, now, lead)
+	if err != nil {
+		return nil, err
+	}
+	notices = append(notices, round.notices...)
+	absent, err := p.absenceNotices(state, config, ledger, round)
+	if err != nil {
+		return nil, err
+	}
+	return append(notices, absent...), nil
+}
+
+func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
+	if round.searched && len(round.absent) == 0 && len(ledger.AbsentSeen) > 0 {
+		if err := p.forgetAbsence(state); err != nil {
+			return nil, err
+		}
+	}
+	return absentNotices(config, ledger, round.absent), nil
+}
+
+func convertEvents(raws []rawEvent) ([]calendarEvent, map[string]bool, error) {
+	events := make([]calendarEvent, len(raws))
+	present := make(map[string]bool, len(raws))
+	for index := range raws {
+		event, err := convertEvent(raws[index], time.Local)
+		if err != nil {
+			return nil, nil, err
+		}
+		events[index] = event
+		present[prepKey(event)] = true
+	}
+	return events, present, nil
+}
+
+type dueRound struct {
+	notices  []contracts.OperatorNotice
+	absent   []string
+	searched bool
+}
+
+func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
+	var round dueRound
 	for index := range events {
 		event := events[index]
 		if !isPrepDue(event, now, lead) {
@@ -168,21 +203,20 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 		}
 		answer, err := linkedMails(ctx, config, event, attendeeAddresses(raws[index].Event.Attendees))
 		if err != nil {
-			return nil, err
+			return dueRound{}, err
 		}
-		searched = searched || config.Mail != nil
-		absentNow = append(absentNow, answer.absent...)
-		notices = append(notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
+		round.searched = round.searched || config.Mail != nil
+		round.absent = append(round.absent, answer.absent...)
+		round.notices = append(round.notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
 	}
-	if searched && len(absentNow) == 0 && len(ledger.AbsentSeen) > 0 {
-		if err := p.update(state, func(ledger *prepLedgerDocument) bool {
-			ledger.AbsentSeen = nil
-			return true
-		}); err != nil {
-			return nil, err
-		}
-	}
-	return append(notices, absentNotices(config, ledger, absentNow)...), nil
+	return round, nil
+}
+
+func (p *prepper) forgetAbsence(state string) error {
+	return p.update(state, func(ledger *prepLedgerDocument) bool {
+		ledger.AbsentSeen = nil
+		return true
+	})
 }
 
 func (p *prepper) reconcileLive(state string, now time.Time, present map[string]bool) ([]string, error) {
@@ -328,12 +362,12 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 		return nil
 	}
 	return p.update(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
-		for _, id := range ids {
+		for _, noticeID := range ids {
 			switch {
-			case strings.HasPrefix(id, prepPrefix):
-				ledger.acknowledgeMeeting(strings.TrimPrefix(id, prepPrefix))
-			case strings.HasPrefix(id, absentPrefix):
-				ledger.AbsentSeen = append(ledger.AbsentSeen, strings.TrimPrefix(id, absentPrefix))
+			case strings.HasPrefix(noticeID, prepPrefix):
+				ledger.acknowledgeMeeting(strings.TrimPrefix(noticeID, prepPrefix))
+			case strings.HasPrefix(noticeID, absentPrefix):
+				ledger.AbsentSeen = append(ledger.AbsentSeen, strings.TrimPrefix(noticeID, absentPrefix))
 			}
 		}
 		return true
@@ -350,7 +384,7 @@ func (l *prepLedgerDocument) acknowledgeMeeting(key string) {
 	l.Live = appendBounded(l.Live, key, maxPreparedEvents)
 }
 
-func (l prepLedgerDocument) sessionsOf(event calendarEvent) []string {
+func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {
 	var sessions []string
 	for _, link := range l.Links {
 		if link.Event == event.Calendar+"|"+event.ID {
