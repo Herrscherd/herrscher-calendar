@@ -39,6 +39,9 @@ const (
 // ErrPrepMinutes reports a prep_minutes setting that is not a whole number of minutes between 1 and 720.
 var ErrPrepMinutes = errors.New("the prep_minutes setting is not a number of minutes between 1 and 720")
 
+// ErrLinkNeedsSession reports a link or unlink invoked outside a session: only a session can name itself as the one to link.
+var ErrLinkNeedsSession = errors.New("the meeting link needs the session that calls it, the operator outside a session cannot link")
+
 type prepLedgerDocument struct {
 	Prepared   []string      `json:"prepared,omitempty"`
 	Live       []string      `json:"live,omitempty"`
@@ -420,13 +423,11 @@ func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {
 }
 
 func (p *prepper) link(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	meeting, _ := call.Value(paramMeeting)
-	session, _ := call.Value(paramSession)
-	if account.state == "" {
-		return contracts.OperationOutput{}, ErrNoStateDir
+	link, err := sessionLinkOf(account, call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
 	}
-	link := sessionLink{Event: eventOf(meeting), Session: strings.TrimSpace(session)}
-	err := p.update(account.state, func(ledger *prepLedgerDocument) bool {
+	err = p.update(account.state, func(ledger *prepLedgerDocument) bool {
 		if !slices.Contains(ledger.Links, link) {
 			ledger.Links = append(ledger.Links, link)
 		}
@@ -436,6 +437,32 @@ func (p *prepper) link(_ context.Context, account *service, call contracts.Opera
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: link}, nil
+}
+
+func (p *prepper) unlink(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	link, err := sessionLinkOf(account, call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	err = p.update(account.state, func(ledger *prepLedgerDocument) bool {
+		ledger.Links = slices.DeleteFunc(ledger.Links, func(item sessionLink) bool { return item == link })
+		return true
+	})
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: link}, nil
+}
+
+func sessionLinkOf(account *service, call contracts.OperationCall) (sessionLink, error) {
+	meeting, _ := call.Value(paramMeeting)
+	if account.state == "" {
+		return sessionLink{}, ErrNoStateDir
+	}
+	if call.Caller == "" {
+		return sessionLink{}, ErrLinkNeedsSession
+	}
+	return sessionLink{Event: eventOf(meeting), Session: call.Caller}, nil
 }
 
 func (p *prepper) update(state string, edit func(*prepLedgerDocument) bool) error {

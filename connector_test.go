@@ -58,6 +58,7 @@ func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T)
 		operationRemind:    contracts.EffectWrite,
 		operationReminders: contracts.EffectRead,
 		operationUnremind:  contracts.EffectAdmin,
+		operationUnlink:    contracts.EffectAdmin,
 	}
 	if len(effects) != len(want) {
 		t.Fatalf("operations = %v, want %v", effects, want)

@@ -420,33 +420,102 @@ func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBack
 	}
 }
 
-func TestALinkedSessionIsListedInTheNextPreparationNotice(t *testing.T) {
+func linkCall(meeting, session string) contracts.OperationCall {
+	return contracts.OperationCall{Values: map[string]string{paramMeeting: meeting}, Caller: session}
+}
+
+func TestALinkedSessionIsListedInTheNoticeOfItsMeeting(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	prep, calendar, _, config := newPrepRig(t, now)
+	meetingAt := now.Add(20 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
+	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
+	account := &service{state: instanceDir(config.Dir, config.Instance)}
+	if _, err := prep.link(t.Context(), account, linkCall(meeting, "revue")); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	notices := mustDue(t, prep, config)
+	if len(notices) != 1 || notices[0].Params[placeholderSessions] != "revue" {
+		t.Fatalf("notices = %+v, want one notice listing the session revue", notices)
+	}
+}
+
+func TestAMovedMeetingKeepsItsLinkedSessions(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, now)
 	meetingAt := now.Add(20 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt))
 	first := mustDue(t, prep, config)
 	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
 	account := &service{state: instanceDir(config.Dir, config.Instance)}
-	call := contracts.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: " revue "}}
-	if _, err := prep.link(t.Context(), account, call); err != nil {
+	if _, err := prep.link(t.Context(), account, linkCall(meeting, "revue")); err != nil {
 		t.Fatalf("link: %v", err)
 	}
 	if err := prep.acknowledge(t.Context(), config, nil, []string{first[0].ID}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
-	clock := &prepClock{now: now.Add(time.Minute)}
-	prep.now = clock.at
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set(timedMeeting("m1", "Point budget", meetingAt.Add(10*time.Minute)))
+	second := mustDue(t, prep, config)
+	var announced []contracts.OperatorNotice
+	for _, notice := range second {
+		if !notice.Withdraw {
+			announced = append(announced, notice)
+		}
+	}
+	if len(announced) != 1 || announced[0].Params[placeholderSessions] != "revue" {
+		t.Fatalf("notices after the move = %+v, want the new notice still listing the session revue", second)
+	}
+}
+
+func TestUnlinkRemovesOnlyTheCallingSessionOfItsMeeting(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	meetingAt := now.Add(20 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt), timedMeeting("m2", "Autre point", meetingAt.Add(time.Hour)))
+	first := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: meetingAt})
+	other := prepKey(calendarEvent{Calendar: "primary", ID: "m2", Start: meetingAt.Add(time.Hour)})
+	account := &service{state: instanceDir(config.Dir, config.Instance)}
+	for _, meeting := range []string{first, other} {
+		if _, err := prep.link(t.Context(), account, linkCall(meeting, "revue")); err != nil {
+			t.Fatalf("link %s: %v", meeting, err)
+		}
+	}
+	if _, err := prep.unlink(t.Context(), account, linkCall(first, "autre")); err != nil {
+		t.Fatalf("unlink from another session: %v", err)
+	}
+	if _, err := prep.unlink(t.Context(), account, linkCall(first, "revue")); err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
 	ledger, err := prep.snapshot(account.state)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m1"}); len(got) != 1 || got[0] != "revue" {
-		t.Fatalf("sessions of the meeting = %v, want [revue]", got)
+	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m1"}); len(got) != 0 {
+		t.Fatalf("sessions of the unlinked meeting = %v, want none", got)
 	}
-	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m2"}); len(got) != 0 {
-		t.Fatalf("sessions of another meeting = %v, want none", got)
+	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m2"}); len(got) != 1 || got[0] != "revue" {
+		t.Fatalf("sessions of the other meeting = %v, want [revue]", got)
+	}
+}
+
+func TestLinkingNeedsTheSessionThatCalls(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, _, _, config := newPrepRig(t, now)
+	account := &service{state: instanceDir(config.Dir, config.Instance)}
+	meeting := prepKey(calendarEvent{Calendar: "primary", ID: "m1", Start: now.Add(time.Hour)})
+	if _, err := prep.link(t.Context(), account, linkCall(meeting, "")); !errors.Is(err, ErrLinkNeedsSession) {
+		t.Fatalf("link from the operator outside a session: %v, want ErrLinkNeedsSession", err)
+	}
+	if _, err := prep.unlink(t.Context(), account, linkCall(meeting, "")); !errors.Is(err, ErrLinkNeedsSession) {
+		t.Fatalf("unlink from the operator outside a session: %v, want ErrLinkNeedsSession", err)
+	}
+	ledger, err := prep.snapshot(account.state)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if len(ledger.Links) != 0 {
+		t.Fatalf("a refused link was recorded: %+v", ledger.Links)
 	}
 }
 

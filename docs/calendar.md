@@ -13,7 +13,7 @@
 
 ## Meeting preparation
 
-Every minute the connector looks at the meetings starting within `prep_minutes`. For each timed meeting with a title, it posts one preparation notice (`calendar.notice.meeting_prep`) with the title, the start and the number of linked mails. When the operator has linked a session to the meeting (operation `link`, with the meeting identifier of the notice and the session name), the notice also lists the linked sessions.
+Every minute the connector looks at the meetings starting within `prep_minutes`. For each timed meeting with a title, it posts one preparation notice (`calendar.notice.meeting_prep`) with the title, the start and the number of linked mails. The notice also lists the sessions linked to the meeting. A session links itself with the operation `link`, given the meeting identifier of the notice: the session that calls the operation is the one linked, and the operation `unlink` removes that link the same way. Both are reserved to the operator: an agent cannot link or unlink a meeting, and a call made outside a session is refused. A moved meeting keeps its linked sessions, since the link is kept on the event and not on its start.
 
 Google Calendar is not queried every minute. The connector keeps the events of the window from now to `prep_minutes` plus 10 minutes, and refreshes it at most every 10 minutes. Preparation decisions are made from that cache, so a change in Google Calendar reaches the operator within 10 minutes.
 
@@ -31,6 +31,5 @@ Each meeting is announced once: its identifier is kept in the connector's local 
 
 ## Known limits
 
-- The host does not yet carry the meeting identifier from a preparation notice to the session it opens. The `link` operation records the association, but nothing calls it automatically.
 - The events of a meeting are read from the cache refreshed every 10 minutes, so a change in Google Calendar is reflected with that delay.
 - Absence of a listed mail instance is detected from `contracts.ErrPeerAbsent`, which the host returns when the instance is no longer held; the calendar does not inspect the instance itself.

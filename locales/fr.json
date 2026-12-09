@@ -43,6 +43,7 @@
   {"id": "calendar.error.title_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "L'événement a besoin d'un titre."},
   {"id": "calendar.error.invitee_invalid", "description": "Texte d'erreur du connecteur agenda", "other": "Les invités doivent être des adresses mail séparées par des virgules, cinquante au plus."},
   {"id": "calendar.error.access_denied", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda refuse cette opération sur cet agenda : il est en lecture seule, ou les droits manquent."},
+  {"id": "calendar.error.link_needs_session", "description": "Texte d'erreur du connecteur agenda quand une réunion est liée hors d'une session", "other": "Seule une session peut lier une réunion : le lien nomme la session qui l'appelle, lancez-le depuis une session."},
   {"id": "calendar.error.event_changed", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé la modification parce que l'événement a changé entre-temps : relisez-le."},
   {"id": "calendar.error.quota_exceeded", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a refusé l'appel parce que son quota de requêtes est épuisé : réessayez plus tard."},
   {"id": "calendar.error.event_unversioned", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda a envoyé l'événement sans la version nécessaire pour le modifier : aucune invitation n'a été envoyée."},
@@ -70,7 +71,7 @@
   {"id": "calendar.setting.prep_minutes", "description": "Aide du réglage prep_minutes", "other": "facultatif : le nombre de minutes avant une réunion où sa fiche de préparation est publiée, 30 par défaut, entre 1 et 720"},
   {"id": "calendar.notice.meeting_prep", "description": "Notice publiée à l'opérateur avant une réunion, avec ses mails liés", "other": "préparation de réunion : {{.Title}} commence à {{.At}}, avec {{.Mails}} mail(s) lié(s){{if .Sessions}}, session(s) liée(s) : {{.Sessions}}{{end}}"},
   {"id": "calendar.notice.mail_absent", "description": "Notice publiée à l'opérateur quand une instance mail listée dans mail_instances n'existe plus", "other": "l'instance mail {{.Mail}}, listée dans le réglage mail_instances de l'agenda {{.Calendar}}, n'existe plus : elle est ignorée. Retirez-la de ce réglage."},
-  {"id": "calendar.op.link", "description": "Opération liant une session à une réunion dont la notice de préparation a été publiée", "other": "Lier une session à une réunion dont la préparation a été publiée"},
-  {"id": "calendar.param.meeting", "description": "Paramètre : l'identifiant de la réunion porté par sa notice de préparation", "other": "La réunion : l'identifiant porté par sa notice de préparation"},
-  {"id": "calendar.param.session", "description": "Paramètre : le nom de la session à lier à la réunion", "other": "Le nom de la session à lier à la réunion"}
+  {"id": "calendar.op.link", "description": "Opération liant la session qui appelle à une réunion dont la notice de préparation a été publiée", "other": "Lier la session qui appelle cette opération à une réunion dont la préparation a été publiée"},
+  {"id": "calendar.op.unlink", "description": "Opération déliant la session qui appelle d'une réunion dont la notice de préparation a été publiée", "other": "Délier la session qui appelle cette opération d'une réunion dont la préparation a été publiée"},
+  {"id": "calendar.param.meeting", "description": "Paramètre : l'identifiant de la réunion porté par sa notice de préparation", "other": "La réunion : l'identifiant porté par sa notice de préparation"}
 ]
