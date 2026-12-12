@@ -30,6 +30,7 @@ const (
 	prepPrefix           = "prep:"
 	absentPrefix         = "absent:"
 	keyMeetingPrep       = "calendar.notice.meeting_prep"
+	keyMeetingPrepLinked = "calendar.notice.meeting_prep_sessions"
 	keyMailAbsent        = "calendar.notice.mail_absent"
 	placeholderCalendar  = "Calendar"
 	placeholderMail      = "Mail"
@@ -266,14 +267,19 @@ func eventOf(key string) string {
 }
 
 func meetingNotice(key string, event calendarEvent, mails int, sessions []string) contracts.OperatorNotice {
+	linked := strings.Join(sessions, ", ")
+	noticeKey := keyMeetingPrep
+	if linked != "" {
+		noticeKey = keyMeetingPrepLinked
+	}
 	return contracts.OperatorNotice{
 		ID:  prepPrefix + key,
-		Key: keyMeetingPrep,
+		Key: noticeKey,
 		Params: map[string]any{
 			placeholderTitle:    event.Title,
 			placeholderAt:       event.Start.Format(time.RFC3339),
 			placeholderMails:    mails,
-			placeholderSessions: strings.Join(sessions, ", "),
+			placeholderSessions: linked,
 		},
 	}
 }
