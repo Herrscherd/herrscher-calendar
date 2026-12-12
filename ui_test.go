@@ -12,8 +12,6 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
 )
 
-const listEverySeconds = 300
-
 func declaredVerbs() []contracts.Cmd {
 	connector := Connector()
 	family := connector.Family()
@@ -112,6 +110,11 @@ func TestTheInterfaceLoadsAndItsVerbsAreDeclared(t *testing.T) {
 }
 
 func TestEveryListRefreshesOnItsDeclaredPeriod(t *testing.T) {
+	periods := map[string]int{
+		"calendar list":      300,
+		"calendar calendars": 3600,
+		"calendar reminders": 300,
+	}
 	bundle, err := loadInterface(pluginDeclaration())
 	if err != nil {
 		t.Fatal(err)
@@ -120,13 +123,41 @@ func TestEveryListRefreshesOnItsDeclaredPeriod(t *testing.T) {
 	for index := range bundle.Declaration.Views {
 		for _, binding := range allBindings(&bundle.Declaration.Views[index].Root) {
 			count++
-			if binding.Refresh.EverySeconds != listEverySeconds {
-				t.Fatalf("%s refreshes every %d seconds, want %d", strings.Join(binding.Verb, " "), binding.Refresh.EverySeconds, listEverySeconds)
+			verb := strings.Join(binding.Verb, " ")
+			want, declared := periods[verb]
+			if !declared {
+				t.Fatalf("%s has no declared period", verb)
+			}
+			if binding.Refresh.EverySeconds != want {
+				t.Fatalf("%s refreshes every %d seconds, want %d", verb, binding.Refresh.EverySeconds, want)
 			}
 		}
 	}
 	if count != 4 {
 		t.Fatalf("the views hold %d bindings, want 4: calendar list and calendar calendars, calendar list and calendar reminders", count)
+	}
+}
+
+func TestEachRailEntryOpensItsView(t *testing.T) {
+	want := map[string]string{
+		"google-calendar.calendar": "google-calendar.calendars",
+		"google-calendar.reminder": "google-calendar.reminders",
+	}
+	bundle, err := loadInterface(pluginDeclaration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Declaration.Rail) != len(want) {
+		t.Fatalf("the rail holds %d entries, want %d", len(bundle.Declaration.Rail), len(want))
+	}
+	for _, entry := range bundle.Declaration.Rail {
+		view, declared := want[entry.ID]
+		if !declared {
+			t.Fatalf("rail entry %s is not declared", entry.ID)
+		}
+		if entry.Opens != view {
+			t.Fatalf("rail entry %s opens %s, want %s", entry.ID, entry.Opens, view)
+		}
 	}
 }
 

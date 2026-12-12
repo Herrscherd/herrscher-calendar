@@ -50,7 +50,7 @@
                     "account": "$row/name"
                   },
                   "refresh": {
-                    "everySeconds": 300
+                    "everySeconds": 3600
                   }
                 },
                 "children": [
