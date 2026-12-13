@@ -11,7 +11,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-const accountsSample = `[{"name":"work","kind":"google-calendar"}]`
+const accountsSample = `[{"name":"bravo","kind":"linked","folders":["Projets"],"default":"read","agents":{"agent-a":"write"}},{"name":"alpha","kind":"google-calendar","default":"none"}]`
 
 var (
 	errPointerUnresolved = errors.New("ui pointer resolves in no value the verb emits")
