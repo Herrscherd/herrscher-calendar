@@ -12,12 +12,12 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
 )
 
-func declaredVerbs() []contracts.Cmd {
+func declaredVerbs() []contracts.UIVerb {
 	connector := Connector()
 	family := connector.Family()
-	verbs := []contracts.Cmd{{Path: []string{family, "list"}, ReadOnly: true}}
+	verbs := []contracts.UIVerb{{Path: []string{family, "list"}, Owner: Kind, ReadOnly: true}}
 	for _, spec := range connector.Operations() {
-		verbs = append(verbs, contracts.Cmd{Path: []string{family, spec.Name}, ReadOnly: spec.Effect == contracts.EffectRead})
+		verbs = append(verbs, contracts.UIVerb{Path: []string{family, spec.Name}, Owner: Kind, ReadOnly: spec.Effect == contracts.EffectRead})
 	}
 	return verbs
 }
@@ -27,7 +27,7 @@ func loadInterface(plugin contracts.Plugin) (contracts.UIBundle, error) {
 	if err != nil {
 		return contracts.UIBundle{}, err
 	}
-	if err := bundle.CheckVerbs(declaredVerbs(), nil); err != nil {
+	if err := bundle.CheckVerbs(declaredVerbs()); err != nil {
 		return contracts.UIBundle{}, err
 	}
 	return bundle, nil
