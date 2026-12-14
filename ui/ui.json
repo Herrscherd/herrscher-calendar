@@ -1,0 +1,124 @@
+{
+  "rail": [
+    {
+      "id": "google-calendar.calendar",
+      "label": "calendar.ui.rail.calendars",
+      "icon": "calendar.svg",
+      "order": 40,
+      "opens": "google-calendar.calendars"
+    },
+    {
+      "id": "google-calendar.reminder",
+      "label": "calendar.ui.rail.reminders",
+      "icon": "reminder.svg",
+      "order": 41,
+      "opens": "google-calendar.reminders"
+    }
+  ],
+  "views": [
+    {
+      "id": "google-calendar.calendars",
+      "title": "calendar.ui.view.calendars",
+      "root": {
+        "type": "list",
+        "empty": "calendar.ui.empty.accounts",
+        "bind": {
+          "verb": ["calendar", "list"],
+          "refresh": {
+            "everySeconds": 300
+          }
+        },
+        "children": [
+          {
+            "type": "card",
+            "title": "calendar.ui.account",
+            "icon": "calendar.svg",
+            "children": [
+              {
+                "type": "fields",
+                "fields": [
+                  {"label": "calendar.ui.field.account", "path": "/name"},
+                  {"label": "calendar.ui.field.kind", "path": "/kind"}
+                ]
+              },
+              {
+                "type": "list",
+                "empty": "calendar.ui.empty.calendars",
+                "bind": {
+                  "verb": ["calendar", "calendars"],
+                  "params": {
+                    "account": "$row/name"
+                  },
+                  "refresh": {
+                    "everySeconds": 3600
+                  }
+                },
+                "children": [
+                  {
+                    "type": "fields",
+                    "fields": [
+                      {"label": "calendar.ui.field.calendar", "path": "/name"},
+                      {"label": "calendar.ui.field.id", "path": "/id", "format": "code"}
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "google-calendar.reminders",
+      "title": "calendar.ui.view.reminders",
+      "root": {
+        "type": "list",
+        "empty": "calendar.ui.empty.accounts",
+        "bind": {
+          "verb": ["calendar", "list"],
+          "refresh": {
+            "everySeconds": 300
+          }
+        },
+        "children": [
+          {
+            "type": "card",
+            "title": "calendar.ui.account",
+            "icon": "calendar.svg",
+            "children": [
+              {
+                "type": "fields",
+                "fields": [
+                  {"label": "calendar.ui.field.account", "path": "/name"},
+                  {"label": "calendar.ui.field.kind", "path": "/kind"}
+                ]
+              },
+              {
+                "type": "list",
+                "empty": "calendar.ui.empty.reminders",
+                "bind": {
+                  "verb": ["calendar", "reminders"],
+                  "params": {
+                    "account": "$row/name"
+                  },
+                  "refresh": {
+                    "everySeconds": 300
+                  }
+                },
+                "children": [
+                  {
+                    "type": "fields",
+                    "fields": [
+                      {"label": "calendar.ui.field.title", "path": "/title"},
+                      {"label": "calendar.ui.field.at", "path": "/at", "format": "time"}
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

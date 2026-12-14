@@ -115,6 +115,15 @@ the forget. A sync that was in flight when the connector forgot the instance
 notices the new generation under the lock and writes nothing. `Holds` only reads
 whether the directory exists.
 
+## Desktop interface
+
+The plugin declares a read-only interface in `ui/ui.json`, embedded in the
+binary: a rail with the calendars and the reminders. The accounts and the
+reminders refresh every 5 minutes, since they are read locally. The calendars of
+an account refresh every hour, since each refresh calls the calendar list of
+Google and the calendars rarely change. The interface has no write action, and
+its texts live in `locales/en.json` and `locales/fr.json`.
+
 ## Development
 
 `scripts/check.sh` is the local quality gate. It needs Go 1.27 and runs the
