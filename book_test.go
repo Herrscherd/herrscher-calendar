@@ -19,7 +19,7 @@ func bookedJSON(id string, start, end time.Time) string {
 		start.Format(time.RFC3339) + `"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"}}`
 }
 
-func bookCallFor(t *testing.T, calendar, emails string) contracts.OperationCall {
+func bookCallFor(t *testing.T, calendar string) contracts.OperationCall {
 	t.Helper()
 	path, err := contracts.ParseScopedPath(calendar)
 	if err != nil {
@@ -33,7 +33,7 @@ func bookCallFor(t *testing.T, calendar, emails string) contracts.OperationCall 
 			paramFrom:   win.from.Format(time.RFC3339),
 			paramTo:     win.to.Format(time.RFC3339),
 			paramZone:   "Europe/Paris",
-			paramEmails: emails,
+			paramEmails: "ana@example.com",
 		},
 	}
 }
@@ -208,7 +208,7 @@ func TestBookHandlerMarksARefusalBeforeTheWriteAsUnsent(t *testing.T) {
 	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
 		reply(t, writer, `{"items":[]}`)
 	})
-	call := bookCallFor(t, "hidden@example.com", "ana@example.com")
+	call := bookCallFor(t, "hidden@example.com")
 	_, err := bookCall(context.Background(), service, call)
 	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrCalendarHidden) {
 		t.Fatalf("err = %v, want ErrConnectorUnsent wrapping ErrCalendarHidden", err)
@@ -223,7 +223,7 @@ func TestBookHandlerDoesNotMarkAnUnknownOutcomeAsUnsent(t *testing.T) {
 		}
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar, "ana@example.com"))
+	_, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("err = %v, want ErrOutcomeUnknown", err)
 	}
@@ -241,7 +241,7 @@ func TestBookHandlerTakesItsCalendarFromThePath(t *testing.T) {
 		}
 		reply(t, writer, bookedJSON("booked1", testWindow(t).from, testWindow(t).to))
 	})
-	if _, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar, "ana@example.com")); err != nil {
+	if _, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar)); err != nil {
 		t.Fatalf("book refused: %v", err)
 	}
 	post := calls[len(calls)-1]
@@ -258,7 +258,7 @@ func TestBookAnUnknownOutcomeIsSignalledWithItsOwnMessage(t *testing.T) {
 		}
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := messaged(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar, "ana@example.com"))
+	_, err := messaged(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar))
 	var keyed interface{ MessageKey() string }
 	if !errors.As(err, &keyed) || keyed.MessageKey() != keyOutcomeUnknown {
 		t.Fatalf("err = %v, want a message keyed %s", err, keyOutcomeUnknown)
