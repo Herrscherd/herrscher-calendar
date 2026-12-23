@@ -44,11 +44,44 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   admin: only the operator runs it, never a session, and it is not proposable.
   The addresses, the exposure of the calendar and the free time are checked
   before any write, so a busy slot, an invalid address or a hidden calendar
-  writes nothing. When an event of the calendar already has the same title and
-  start, `book` keeps it and adds only the invitees missing from it, without a
-  second event. When the service does not confirm the event, the answer says
-  the outcome is unknown and a new `book` on the same slot checks and keeps it.
-  The answer is the event, its invitees and whether it was kept.
+  writes nothing. `create` and `book` share one rule for an event already there
+  (see "The same event" below). When that event is the same event, `book` keeps
+  it and adds only the invitees missing from it, without a second event. Any
+  other event at that time is a conflict, and nothing is written. When the
+  service does not confirm a write that may have landed (a cut connection, a
+  5xx, or an unreadable answer after a success), the answer says the outcome is
+  unknown and a new `book` on the same slot checks and keeps it. A refusal the
+  service states (400, 403, 404, 412, 429 and the others under 500) keeps its own
+  error and says nothing was kept. A read that fails before the write is a
+  failure before anything left, so nothing was written. The answer is the event,
+  its invitees and whether it was kept.
+
+### The same event
+
+An event of the calendar is "the same event" as a booking for a slot when all
+of these hold: its title equals the requested title once cleaned; its start and
+its end equal the requested start and end; it is not an all-day event; its
+status is `confirmed`; it is not transparent (marked "free"); it is not an
+occurrence of a recurring series; and the operator is its organizer. Any event
+that misses one of these conditions is not the booking: it goes through the
+ordinary availability check, so an event that overlaps the slot is a conflict,
+and a cancelled, transparent or non-overlapping one does not block it.
+
+### Unknown outcome
+
+An outcome is unknown only when the write itself (the `POST` that creates the
+event or the `PATCH` that adds invitees) left the machine and the answer was
+lost or unusable: a transport error, a 5xx, or an answer that cannot be read or
+is too large after a 2xx. A 4xx is a certain refusal, and nothing was kept. An
+access token that is missing, a body that cannot be built, or a read that fails
+before the write is never an unknown outcome.
+
+### Where the operator's access rule lives
+
+The declaration of `book` (effect admin, admin level, not proposable) is proven
+by this connector's tests against the contract. The rule that keeps an agent
+from reaching `book` lives in the host, not in this repository: the tests here
+show the declaration only.
 
 - `remind` keeps a reminder in one exposed calendar of an account, at an RFC
   3339 time. It is an effect write and proposable, like `create`: an agent may

@@ -15,7 +15,7 @@ import (
 const bookTitle = "Point projet"
 
 func bookedJSON(id string, start, end time.Time) string {
-	return `{"id":"` + id + `","status":"confirmed","summary":"` + bookTitle + `","start":{"dateTime":"` +
+	return `{"id":"` + id + `","status":"confirmed","organizer":{"self":true},"summary":"` + bookTitle + `","start":{"dateTime":"` +
 		start.Format(time.RFC3339) + `"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"}}`
 }
 

@@ -75,7 +75,7 @@ func TestCreateKeepsAnEventAlreadyThereWithoutWriting(t *testing.T) {
 		if request.Method == http.MethodPost {
 			posts.Add(1)
 		}
-		reply(t, writer, `{"items":[{"id":"kept1","status":"confirmed","summary":"Point projet","start":{"dateTime":"`+
+		reply(t, writer, `{"items":[{"id":"kept1","status":"confirmed","organizer":{"self":true},"summary":"Point projet","start":{"dateTime":"`+
 			win.from.Format(time.RFC3339)+`"},"end":{"dateTime":"`+win.to.Format(time.RFC3339)+`"}}]}`)
 	})
 	result, err := service.createEvent(context.Background(), primaryCalendar, "Point projet", win, nil)

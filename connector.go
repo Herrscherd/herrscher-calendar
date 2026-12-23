@@ -3,8 +3,6 @@ package calendar
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -361,17 +359,10 @@ func bookCall(ctx context.Context, account *service, call contracts.OperationCal
 	title, _ := call.Value(paramTitle)
 	raw, _ := call.Value(paramEmails)
 	result, err := account.bookEvent(ctx, call.Path(paramCalendar).String(), title, win, call.Occupations, strings.Split(raw, ","))
-	if err != nil && !errors.Is(err, ErrOutcomeUnknown) {
-		err = unsent(err)
-	}
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: result}, nil
-}
-
-func unsent(err error) error {
-	return fmt.Errorf("%w: %w", contracts.ErrConnectorUnsent, err)
 }
 
 func sortEvents(events []calendarEvent) {
