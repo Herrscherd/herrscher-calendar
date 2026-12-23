@@ -265,7 +265,7 @@ func listCalendars(ctx context.Context, account *service, _ contracts.OperationC
 	}
 	listings := make([]calendarListing, 0, len(entries))
 	for _, entry := range entries {
-		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanTitle(entry.Summary), Exposed: account.sees(entry)})
+		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanText(entry.Summary), Exposed: account.sees(entry)})
 	}
 	return contracts.OperationOutput{Data: listings}, nil
 }

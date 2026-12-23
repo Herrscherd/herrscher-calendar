@@ -239,11 +239,11 @@ func TestPrimaryIsSeenThroughTheWordPrimary(t *testing.T) {
 }
 
 func TestTheTitleIsCleanedAndCapped(t *testing.T) {
-	if got := cleanTitle("a\x00b\tc"); got != "abc" {
-		t.Fatalf("cleanTitle = %q, want abc", got)
+	if got := cleanText("a\x00b\tc"); got != "abc" {
+		t.Fatalf("cleanText = %q, want abc", got)
 	}
-	long := strings.Repeat("é", maxTitleRunes+10)
-	if got := cleanTitle(long); len([]rune(got)) != maxTitleRunes {
-		t.Fatalf("title has %d runes, want %d", len([]rune(got)), maxTitleRunes)
+	long := strings.Repeat("é", maxTextRunes+10)
+	if got := cleanText(long); len([]rune(got)) != maxTextRunes {
+		t.Fatalf("title has %d runes, want %d", len([]rune(got)), maxTextRunes)
 	}
 }

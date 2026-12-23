@@ -121,3 +121,15 @@ func TestTheSameInvitationInAnotherCalendarIsNotAConflict(t *testing.T) {
 		t.Fatalf("view = %+v, want ev1 with no conflict against its own copy", view)
 	}
 }
+
+func TestTheLocationAndOrganizerOfAnInvitationAreCleaned(t *testing.T) {
+	listing := variantOf(variantOf(invitationJSON, `"location":"Salle 3"`, "\"location\":\"Salle\\u0007\\u001b[2J 3\""), `"email":"boss@example.com"`, "\"email\":\"boss\\u0000@example.com\"")
+	service, _ := invitationCalendar(t, listing, noWrite(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Location != "Salle[2J 3" || view.Organizer != "boss@example.com" {
+		t.Fatalf("location = %q, organizer = %q, want control characters removed", view.Location, view.Organizer)
+	}
+}

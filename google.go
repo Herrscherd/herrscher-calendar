@@ -29,7 +29,7 @@ const (
 	statusConfirmed         = "confirmed"
 	statusCancelled         = "cancelled"
 	transparencyTransparent = "transparent"
-	maxTitleRunes           = 200
+	maxTextRunes            = 200
 )
 
 var (
@@ -349,7 +349,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 	return calendarEvent{
 		Calendar:         raw.Calendar,
 		ID:               raw.Event.ID,
-		Title:            cleanTitle(raw.Event.Summary),
+		Title:            cleanText(raw.Event.Summary),
 		Status:           raw.Event.Status,
 		Transparency:     raw.Event.Transparency,
 		ICalUID:          raw.Event.ICalUID,
@@ -380,13 +380,13 @@ func eventInstant(moment googleTime, zone *time.Location) (time.Time, bool, erro
 	return time.Time{}, false, ErrResponseInvalid
 }
 
-func cleanTitle(raw string) string {
-	kept := make([]rune, 0, maxTitleRunes)
+func cleanText(raw string) string {
+	kept := make([]rune, 0, maxTextRunes)
 	for _, char := range raw {
 		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) {
 			continue
 		}
-		if len(kept) == maxTitleRunes {
+		if len(kept) == maxTextRunes {
 			break
 		}
 		kept = append(kept, char)

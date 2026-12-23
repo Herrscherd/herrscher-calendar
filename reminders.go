@@ -107,7 +107,7 @@ func (l *reminderLedger) add(account *service, calendar, title string, moment ti
 	if account.state == "" {
 		return reminder{}, ErrNoStateDir
 	}
-	cleaned := strings.TrimSpace(cleanTitle(title))
+	cleaned := strings.TrimSpace(cleanText(title))
 	if cleaned == "" {
 		return reminder{}, ErrTitleInvalid
 	}

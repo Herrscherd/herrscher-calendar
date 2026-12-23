@@ -111,7 +111,7 @@ func (s *service) place(ctx context.Context, calendar, title string, win window,
 	if !s.exposes(calendar) {
 		return placement{}, ErrCalendarHidden
 	}
-	summary := strings.TrimSpace(cleanTitle(title))
+	summary := strings.TrimSpace(cleanText(title))
 	if summary == "" {
 		return placement{}, ErrTitleInvalid
 	}

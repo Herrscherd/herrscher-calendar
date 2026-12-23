@@ -246,10 +246,10 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 		UID:       uid,
 		Title:     event.Title,
 		Status:    raw.Status,
-		Organizer: raw.Organizer.Email,
+		Organizer: cleanText(raw.Organizer.Email),
 		Start:     event.Start,
 		End:       event.End,
-		Location:  raw.Location,
+		Location:  cleanText(raw.Location),
 		Recurring: len(raw.Recurrence) > 0,
 		Conflicts: conflicts,
 	}
