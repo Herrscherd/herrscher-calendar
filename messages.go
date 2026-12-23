@@ -43,6 +43,7 @@ const (
 	keyEventPast           = "calendar.error.event_past"
 	keyOrganizerSelf       = "calendar.error.organizer_self"
 	keyAttendeesIncomplete = "calendar.error.attendees_incomplete"
+	keyUIDAmbiguous        = "calendar.error.uid_ambiguous"
 )
 
 type messageError struct {
@@ -107,6 +108,7 @@ func messageMappings() []messageMapping {
 		{ErrEventPast, keyEventPast},
 		{ErrOrganizerSelf, keyOrganizerSelf},
 		{ErrAttendeesIncomplete, keyAttendeesIncomplete},
+		{ErrUIDAmbiguous, keyUIDAmbiguous},
 	}
 }
 

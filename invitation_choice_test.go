@@ -1,0 +1,103 @@
+package calendar
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+const seriesMasterJSON = `{"id":"master1","iCalUID":"uid1@example.com","etag":"\"m1\"","status":"confirmed","summary":"Serie","organizer":{"email":"boss@example.com"},"start":{"dateTime":"2099-03-28T10:00:00+01:00"},"end":{"dateTime":"2099-03-28T11:00:00+01:00"},"recurrence":["RRULE:FREQ=WEEKLY"],"attendees":[{"email":"me@example.com","responseStatus":"needsAction","self":true}]}`
+
+const exceptionJSON = `{"id":"exc1","iCalUID":"uid1@example.com","recurringEventId":"master1","etag":"\"e1\"","status":"confirmed","summary":"Exception","organizer":{"email":"boss@example.com"},"start":{"dateTime":"2099-04-04T10:00:00+01:00"},"end":{"dateTime":"2099-04-04T11:00:00+01:00"},"attendees":[{"email":"me@example.com","responseStatus":"needsAction","self":true}]}`
+
+func variantOf(base, old, replacement string) string {
+	return strings.Replace(base, old, replacement, 1)
+}
+
+func cancelledCopyOf(base string) string {
+	return variantOf(variantOf(base, `"id":"ev1"`, `"id":"ev0"`), `"status":"confirmed"`, `"status":"cancelled"`)
+}
+
+func replying(t *testing.T, body string) func(http.ResponseWriter, *http.Request) {
+	t.Helper()
+	return func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, body)
+	}
+}
+
+func TestTheSeriesMasterIsAnsweredNotAnException(t *testing.T) {
+	service, calls := invitationCalendar(t, exceptionJSON+","+seriesMasterJSON, replying(t, "{}"))
+	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches := patchesOf(*calls)
+	if len(patches) != 1 || !strings.HasSuffix(patches[0].path, "/events/master1") {
+		t.Fatalf("patches = %+v, want one PATCH on the series master master1", patches)
+	}
+	if result.Event != "master1" || !result.Recurring {
+		t.Fatalf("result = %+v, want the series master answered", result)
+	}
+}
+
+func TestTheLiveCopyWinsOverACancelledOne(t *testing.T) {
+	cancelled := cancelledCopyOf(invitationJSON)
+	service, _ := invitationCalendar(t, cancelled+","+invitationJSON, noWrite(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Event != "ev1" || view.Status != "confirmed" {
+		t.Fatalf("view = %+v, want the live copy ev1", view)
+	}
+}
+
+func TestAnAllCancelledUIDShowsItsStatusAndRefusesTheAnswer(t *testing.T) {
+	service, _ := invitationCalendar(t, cancelledCopyOf(invitationJSON), noWrite(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Status != "cancelled" || len(view.Conflicts) != 0 {
+		t.Fatalf("view = %+v, want the cancelled status and no conflicts", view)
+	}
+	_, err = service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Now())
+	if !errors.Is(err, ErrEventCancelled) {
+		t.Fatalf("respond error = %v, want ErrEventCancelled", err)
+	}
+}
+
+func TestTwoLiveEventsWithoutAMasterAreAmbiguous(t *testing.T) {
+	second := variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev2"`)
+	service, _ := invitationCalendar(t, invitationJSON+","+second, noWrite(t))
+	_, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	if !errors.Is(err, ErrUIDAmbiguous) {
+		t.Fatalf("invitation error = %v, want ErrUIDAmbiguous", err)
+	}
+	_, err = service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Now())
+	if !errors.Is(err, ErrUIDAmbiguous) {
+		t.Fatalf("respond error = %v, want ErrUIDAmbiguous", err)
+	}
+}
+
+func TestTheInvitedCopyWinsAcrossTwoCalendars(t *testing.T) {
+	cancelled := cancelledCopyOf(invitationJSON)
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		listing := invitationJSON
+		if !strings.Contains(request.URL.Path, "shared@example.com") {
+			listing = cancelled
+		}
+		reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
+	})
+	service.exposed = []string{primaryCalendar, "shared@example.com"}
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Calendar != "shared@example.com" || view.Event != "ev1" || view.Status != "confirmed" {
+		t.Fatalf("view = %+v, want the live invitation of the shared calendar", view)
+	}
+}

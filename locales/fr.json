@@ -120,5 +120,7 @@
   {"id": "calendar.response.needs_action", "description": "Libellé d'une invitation sans réponse", "other": "pas encore de réponse"},
   {"id": "calendar.response.none", "description": "Libellé d'une invitation sans réponse", "other": "pas encore de réponse"},
   {"id": "calendar.error.attendees_incomplete", "description": "Error text of the calendar connector", "other": "Google Agenda ne renvoie qu'une partie des invités et n'affiche pas ce compte dedans : rien n'a été envoyé, l'événement reste tel quel."},
-  {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "La liste des invités est partielle et n'affiche pas ce compte : la réponse ne peut pas être enregistrée ici."}
+  {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "La liste des invités est partielle et n'affiche pas ce compte : la réponse ne peut pas être enregistrée ici."},
+  {"id": "calendar.error.uid_ambiguous", "description": "Error text of the calendar connector", "other": "Plusieurs événements d'un même agenda portent cet UID : l'invitation ne peut pas être distinguée. Vérifiez l'agenda dans Google Agenda."},
+  {"id": "calendar.invitation.cancelled", "description": "Line of the invitation when the organizer cancelled the event", "other": "L'organisateur a annulé cet événement : il n'y a rien à répondre."}
 ]

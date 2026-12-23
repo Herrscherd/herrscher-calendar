@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-const invitationJSON = `{"id":"ev1","etag":"\"v1\"","status":"confirmed","summary":"Revue","location":"Salle 3","organizer":{"email":"boss@example.com"},"start":{"dateTime":"2099-03-28T10:00:00+01:00"},"end":{"dateTime":"2099-03-28T11:00:00+01:00"},"attendees":[{"email":"ana@example.com","responseStatus":"accepted"},{"email":"me@example.com","responseStatus":"needsAction","self":true}]}`
+const invitationJSON = `{"id":"ev1","iCalUID":"uid1@example.com","etag":"\"v1\"","status":"confirmed","summary":"Revue","location":"Salle 3","organizer":{"email":"boss@example.com"},"start":{"dateTime":"2099-03-28T10:00:00+01:00"},"end":{"dateTime":"2099-03-28T11:00:00+01:00"},"attendees":[{"email":"ana@example.com","responseStatus":"accepted"},{"email":"me@example.com","responseStatus":"needsAction","self":true}]}`
 
 func parisZone(t *testing.T) *time.Location {
 	t.Helper()
@@ -36,12 +37,36 @@ func noWrite(t *testing.T) func(http.ResponseWriter, *http.Request) {
 	}
 }
 
+func itemsWithUID(t *testing.T, listing string, query url.Values) string {
+	t.Helper()
+	if !query.Has("iCalUID") {
+		return listing
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal([]byte("["+listing+"]"), &items); err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, item := range items {
+		var identity struct {
+			ICalUID string `json:"iCalUID"`
+		}
+		if err := json.Unmarshal(item, &identity); err != nil {
+			t.Fatal(err)
+		}
+		if identity.ICalUID == query.Get("iCalUID") {
+			kept = append(kept, string(item))
+		}
+	}
+	return strings.Join(kept, ",")
+}
+
 func invitationCalendar(t *testing.T, listing string, onWrite func(http.ResponseWriter, *http.Request)) (*service, *[]recordedCall) {
 	t.Helper()
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
-			reply(t, writer, `{"items":[`+listing+`]}`)
+			reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
 			return
 		}
 		onWrite(writer, request)

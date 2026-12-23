@@ -13,6 +13,12 @@ func invitationText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &result); err != nil {
 		return "", err
 	}
+	if result.Status == statusCancelled {
+		return strings.Join([]string{
+			view.Text("calendar.invitation.title", map[string]any{"Title": result.Title}),
+			view.Text("calendar.invitation.cancelled", nil),
+		}, "\n"), nil
+	}
 	lines := []string{
 		view.Text("calendar.invitation.title", map[string]any{"Title": result.Title}),
 		view.Text("calendar.invitation.organizer", map[string]any{"Organizer": result.Organizer}),

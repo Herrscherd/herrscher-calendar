@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ var (
 	ErrEventPast = errors.New("the event is already over")
 	// ErrOrganizerSelf reports an event the account organizes, which has no answer to give.
 	ErrOrganizerSelf = errors.New("the account organizes that event: it has no answer to give")
+	// ErrUIDAmbiguous reports a UID that several live events of one calendar carry, so none can be told apart as the invitation.
+	ErrUIDAmbiguous = errors.New("several events of one calendar carry that UID: the invitation cannot be told apart")
 	// ErrAttendeesIncomplete reports an event whose invitee list is partial and does not show the account.
 	ErrAttendeesIncomplete = errors.New("the invitee list is incomplete: the calendar service does not show the account in it")
 )
@@ -79,6 +82,7 @@ type invitationView struct {
 	Event               string          `json:"event"`
 	UID                 string          `json:"uid"`
 	Title               string          `json:"title"`
+	Status              string          `json:"status"`
 	Organizer           string          `json:"organizer"`
 	Start               time.Time       `json:"start"`
 	End                 time.Time       `json:"end"`
@@ -106,61 +110,141 @@ func parseUID(raw string) (string, error) {
 	return raw, nil
 }
 
-func (s *service) findByUID(ctx context.Context, calendar, uid string) (googleEvent, error) {
-	var page eventsPage
-	query := url.Values{
-		"iCalUID":       {uid},
-		"showDeleted":   {"true"},
-		paramMaxResults: {strconv.Itoa(pageSize)},
+func (s *service) eventsByUID(ctx context.Context, calendar, uid string) ([]googleEvent, error) {
+	var all []googleEvent
+	token := ""
+	for range maxPages {
+		var page eventsPage
+		query := url.Values{
+			"iCalUID":       {uid},
+			"showDeleted":   {"true"},
+			paramMaxResults: {strconv.Itoa(pageSize)},
+		}
+		if token != "" {
+			query.Set("pageToken", token)
+		}
+		if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if page.NextPageToken == "" {
+			return all, nil
+		}
+		token = page.NextPageToken
 	}
-	if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
-		return googleEvent{}, err
-	}
-	if len(page.Items) == 0 {
-		return googleEvent{}, ErrInvitationNotFound
-	}
-	return page.Items[0], nil
+	return nil, ErrTooManyPages
 }
 
-func (s *service) findInvitation(ctx context.Context, uid string) (string, googleEvent, error) {
+func (s *service) findByUID(ctx context.Context, calendar, uid string) (googleEvent, error) {
+	items, err := s.eventsByUID(ctx, calendar, uid)
+	if err != nil {
+		return googleEvent{}, err
+	}
+	return chooseEvent(items)
+}
+
+func chooseEvent(items []googleEvent) (googleEvent, error) {
+	if len(items) == 0 {
+		return googleEvent{}, ErrInvitationNotFound
+	}
+	live := slices.DeleteFunc(slices.Clone(items), isCancelled)
+	if len(live) == 0 {
+		return items[0], nil
+	}
+	masters := slices.DeleteFunc(slices.Clone(live), func(event googleEvent) bool {
+		return !isSeriesMaster(event)
+	})
+	switch {
+	case len(masters) == 1:
+		return masters[0], nil
+	case len(masters) > 1, len(live) > 1:
+		return googleEvent{}, ErrUIDAmbiguous
+	}
+	return live[0], nil
+}
+
+func isCancelled(event googleEvent) bool {
+	return event.Status == statusCancelled
+}
+
+func isSeriesMaster(event googleEvent) bool {
+	return len(event.Recurrence) > 0 && event.RecurringEventID == ""
+}
+
+type located struct {
+	calendar string
+	event    googleEvent
+}
+
+func (s *service) findInvitation(ctx context.Context, uid string) (located, error) {
+	var best located
+	bestRank := 0
 	for _, calendar := range s.exposed {
 		event, err := s.findByUID(ctx, calendar, uid)
 		if errors.Is(err, ErrInvitationNotFound) {
 			continue
 		}
 		if err != nil {
-			return "", googleEvent{}, err
+			return located{}, err
 		}
-		return calendar, event, nil
+		rank, err := invitationRank(event)
+		if err != nil {
+			return located{}, err
+		}
+		if rank > bestRank {
+			best, bestRank = located{calendar: calendar, event: event}, rank
+		}
 	}
-	return "", googleEvent{}, ErrInvitationNotFound
+	if bestRank == 0 {
+		return located{}, ErrInvitationNotFound
+	}
+	return best, nil
+}
+
+func invitationRank(event googleEvent) (int, error) {
+	if isCancelled(event) {
+		return 1, nil
+	}
+	_, _, invited, err := ownAttendee(event.Attendees)
+	if err != nil {
+		return 0, err
+	}
+	if invited {
+		return 3, nil
+	}
+	return 2, nil
 }
 
 func (s *service) invitation(ctx context.Context, uid string, zone *time.Location) (invitationView, error) {
 	if _, err := parseUID(uid); err != nil {
 		return invitationView{}, err
 	}
-	calendar, raw, err := s.findInvitation(ctx, uid)
+	found, err := s.findInvitation(ctx, uid)
 	if err != nil {
 		return invitationView{}, err
 	}
-	event, err := convertEvent(rawEvent{Calendar: calendar, Event: raw}, zone)
+	raw := found.event
+	event, err := convertEvent(rawEvent{Calendar: found.calendar, Event: raw}, zone)
 	if err != nil {
 		return invitationView{}, err
 	}
-	conflicts, err := s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, raw.ID)
-	if err != nil {
-		return invitationView{}, err
+	var conflicts []calendarEvent
+	if !isCancelled(raw) {
+		conflicts, err = s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, raw.ID)
+		if err != nil {
+			return invitationView{}, err
+		}
 	}
-	own, _, found, err := ownAttendee(raw.Attendees)
+	own, _, invited, err := ownAttendee(raw.Attendees)
 	if err != nil {
 		return invitationView{}, err
 	}
 	view := invitationView{
-		Calendar:  calendar,
+		Calendar:  found.calendar,
 		Event:     raw.ID,
 		UID:       uid,
 		Title:     event.Title,
+		Status:    raw.Status,
 		Organizer: raw.Organizer.Email,
 		Start:     event.Start,
 		End:       event.End,
@@ -168,10 +252,10 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 		Recurring: len(raw.Recurrence) > 0,
 		Conflicts: conflicts,
 	}
-	if found {
+	if invited {
 		view.Response = own.ResponseStatus
 	}
-	view.AttendeesIncomplete = raw.AttendeesOmitted && !found
+	view.AttendeesIncomplete = raw.AttendeesOmitted && !invited
 	return view, nil
 }
 
