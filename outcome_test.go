@@ -70,45 +70,48 @@ func TestBookWriteRefusedByTheServiceKeepsItsErrorAndIsNotUnknown(t *testing.T) 
 }
 
 func TestBookWriteLostAfterSendingIsUnknown(t *testing.T) {
-	cases := map[string]func(writer http.ResponseWriter, request *http.Request){
-		"5xx": func(writer http.ResponseWriter, request *http.Request) {
-			if request.Method == http.MethodPost {
-				writer.WriteHeader(http.StatusServiceUnavailable)
-			}
-		},
-		"answer unreadable after a 2xx": func(writer http.ResponseWriter, request *http.Request) {
-			if request.Method == http.MethodPost {
-				writer.WriteHeader(http.StatusOK)
-				reply(t, writer, `{"id":`)
-			}
-		},
-		"connection cut": func(writer http.ResponseWriter, request *http.Request) {
-			if request.Method != http.MethodPost {
-				return
-			}
-			hijacker, ok := writer.(http.Hijacker)
-			if !ok {
-				t.Errorf("the test server cannot cut a connection")
-				return
-			}
-			conn, _, err := hijacker.Hijack()
-			if err != nil {
-				t.Errorf("hijack: %v", err)
-				return
-			}
-			if err := conn.Close(); err != nil {
-				t.Errorf("close: %v", err)
-			}
-		},
+	cases := map[string]func(t *testing.T, writer http.ResponseWriter, request *http.Request){
+		"5xx":                           unavailableOnWrite,
+		"answer unreadable after a 2xx": unreadableAnswerOnWrite,
+		"connection cut":                cutConnectionOnWrite,
 	}
 	for name, answer := range cases {
-		err := bookAgainst(t, answer, false)
+		err := bookAgainst(t, func(writer http.ResponseWriter, request *http.Request) {
+			answer(t, writer, request)
+		}, false)
 		if !errors.Is(err, ErrOutcomeUnknown) {
 			t.Fatalf("%s: err = %v, want ErrOutcomeUnknown", name, err)
 		}
 		if errors.Is(err, contracts.ErrConnectorUnsent) {
 			t.Fatalf("%s: err = %v, a write that may have landed must not claim it never left", name, err)
 		}
+	}
+}
+
+func unavailableOnWrite(_ *testing.T, writer http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodPost {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}
+}
+
+func unreadableAnswerOnWrite(t *testing.T, writer http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodPost {
+		writer.WriteHeader(http.StatusOK)
+		reply(t, writer, `{"id":`)
+	}
+}
+
+func cutConnectionOnWrite(t *testing.T, writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		return
+	}
+	conn, _, err := writer.(http.Hijacker).Hijack()
+	if err != nil {
+		t.Errorf("hijack: %v", err)
+		return
+	}
+	if err := conn.Close(); err != nil {
+		t.Errorf("close: %v", err)
 	}
 }
 

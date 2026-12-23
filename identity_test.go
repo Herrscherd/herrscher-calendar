@@ -22,6 +22,8 @@ func bookingItem(id string, start, end time.Time, fields string) string {
 		`"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"},` + fields + `}`
 }
 
+type identityOperation func(*service, window) (bool, error)
+
 type identityCase struct {
 	name    string
 	items   func(win window) []string
@@ -84,7 +86,7 @@ func identityCases() []identityCase {
 		},
 		{
 			name: "journée entière",
-			items: func(win window) []string {
+			items: func(window) []string {
 				return []string{`{"id":"other1","summary":"` + bookTitle + `","status":"confirmed","organizer":{"self":true},` +
 					`"start":{"date":"2027-03-28"},"end":{"date":"2027-03-29"}}`}
 			},
@@ -112,7 +114,7 @@ func agendaServer(t *testing.T, items []string, posts *atomic.Int32) *service {
 }
 
 func TestTheSameEventRuleIsTheSameForCreateAndBook(t *testing.T) {
-	operations := map[string]func(*service, window) (bool, error){
+	operations := map[string]identityOperation{
 		"create": func(service *service, win window) (bool, error) {
 			result, err := service.createEvent(context.Background(), primaryCalendar, bookTitle, win, nil)
 			return result.Kept, err
@@ -125,25 +127,33 @@ func TestTheSameEventRuleIsTheSameForCreateAndBook(t *testing.T) {
 	for _, testCase := range identityCases() {
 		for name, operation := range operations {
 			t.Run(name+" "+testCase.name, func(t *testing.T) {
-				var posts atomic.Int32
-				win := testWindow(t)
-				service := agendaServer(t, testCase.items(win), &posts)
-				kept, err := operation(service, win)
-				switch testCase.outcome {
-				case outcomeKept:
-					if err != nil || !kept || posts.Load() != 0 {
-						t.Fatalf("kept=%v err=%v posts=%d, want the event kept without a write", kept, err, posts.Load())
-					}
-				case outcomeCreated:
-					if err != nil || kept || posts.Load() != 1 {
-						t.Fatalf("kept=%v err=%v posts=%d, want a new event written once", kept, err, posts.Load())
-					}
-				case outcomeClash:
-					if !errors.Is(err, ErrEventConflict) || posts.Load() != 0 {
-						t.Fatalf("err=%v posts=%d, want ErrEventConflict without a write", err, posts.Load())
-					}
-				}
+				runIdentityCase(t, operation, testCase)
 			})
+		}
+	}
+}
+
+func runIdentityCase(t *testing.T, operation identityOperation, testCase identityCase) {
+	var posts atomic.Int32
+	win := testWindow(t)
+	service := agendaServer(t, testCase.items(win), &posts)
+	kept, err := operation(service, win)
+	checkIdentityOutcome(t, testCase.outcome, kept, err, posts.Load())
+}
+
+func checkIdentityOutcome(t *testing.T, outcome string, kept bool, err error, posts int32) {
+	switch outcome {
+	case outcomeKept:
+		if err != nil || !kept || posts != 0 {
+			t.Fatalf("kept=%v err=%v posts=%d, want the event kept without a write", kept, err, posts)
+		}
+	case outcomeCreated:
+		if err != nil || kept || posts != 1 {
+			t.Fatalf("kept=%v err=%v posts=%d, want a new event written once", kept, err, posts)
+		}
+	case outcomeClash:
+		if !errors.Is(err, ErrEventConflict) || posts != 0 {
+			t.Fatalf("err=%v posts=%d, want ErrEventConflict without a write", err, posts)
 		}
 	}
 }
