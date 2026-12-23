@@ -145,3 +145,32 @@ func TestADeclinedEventIsNotBusyForTheInvitation(t *testing.T) {
 		t.Fatalf("conflicts = %+v, want none: the account declined busy3", view.Conflicts)
 	}
 }
+
+func TestAnAllDayEventIsAnswerableUntilItsDayIsOverEverywhere(t *testing.T) {
+	allDay := variantOf(variantOf(invitationJSON, `"start":{"dateTime":"2099-03-28T10:00:00+01:00"}`, `"start":{"date":"2099-03-27"}`), `"end":{"dateTime":"2099-03-28T11:00:00+01:00"}`, `"end":{"date":"2099-03-28"}`)
+	service, calls := invitationCalendar(t, allDay, replying(t, "{}"))
+	beforeEnd := time.Date(2099, time.March, 28, 6, 0, 0, 0, time.UTC)
+	if _, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, beforeEnd); err != nil {
+		t.Fatalf("respond before the day is over everywhere: %v", err)
+	}
+	if len(patchesOf(*calls)) != 1 {
+		t.Fatalf("patches = %d, want one", len(patchesOf(*calls)))
+	}
+	afterEnd := time.Date(2099, time.March, 28, 13, 0, 0, 0, time.UTC)
+	_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpNo, afterEnd)
+	if !errors.Is(err, ErrEventPast) {
+		t.Fatalf("respond after the day is over everywhere: error = %v, want ErrEventPast", err)
+	}
+}
+
+func TestAnInviteeAnswersASingleOccurrenceOfASeries(t *testing.T) {
+	service, calls := invitationCalendar(t, exceptionJSON, replying(t, "{}"))
+	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpNo, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches := patchesOf(*calls)
+	if len(patches) != 1 || !strings.HasSuffix(patches[0].path, "/events/exc1") || result.Recurring {
+		t.Fatalf("patches = %+v, result = %+v, want one PATCH on the occurrence exc1 only", patches, result)
+	}
+}

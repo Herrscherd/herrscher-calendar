@@ -15,6 +15,8 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+var westernmostZone = time.FixedZone("UTC-12", -12*60*60)
+
 const (
 	paramUID    = "uid"
 	paramAnswer = "answer"
@@ -350,7 +352,7 @@ func checkAnswerable(event googleEvent, now time.Time) error {
 	if len(event.Recurrence) > 0 {
 		return nil
 	}
-	end, _, err := eventInstant(event.End, time.UTC)
+	end, _, err := eventInstant(event.End, westernmostZone)
 	if err != nil {
 		return err
 	}
