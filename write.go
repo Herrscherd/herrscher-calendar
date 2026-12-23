@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	sendUpdatesNone = "none"
-	sendUpdatesAll  = "all"
-	maxInvitees     = 50
-	maxEmailBytes   = 254
+	sendUpdatesNone  = "none"
+	sendUpdatesAll   = "all"
+	paramSendUpdates = "sendUpdates"
+	maxInvitees      = 50
+	maxEmailBytes    = 254
 )
 
 var (
@@ -201,7 +202,7 @@ func attendeesOf(addresses []string) []attendee {
 
 func (s *service) insertEvent(ctx context.Context, calendar string, zone *time.Location, body newEvent, sendUpdates string) (calendarEvent, error) {
 	var created googleEvent
-	query := url.Values{"sendUpdates": {sendUpdates}}
+	query := url.Values{paramSendUpdates: {sendUpdates}}
 	if err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created); err != nil {
 		return calendarEvent{}, err
 	}
@@ -267,7 +268,7 @@ func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, ad
 		return result, nil
 	}
 	var updated googleEvent
-	query := url.Values{"sendUpdates": {sendUpdatesAll}}
+	query := url.Values{paramSendUpdates: {sendUpdatesAll}}
 	if err := s.call(ctx, http.MethodPatch, endpoint, query, current.Etag, attendeesPatch{Attendees: merge.attendees}, &updated); err != nil {
 		return invitation{}, err
 	}

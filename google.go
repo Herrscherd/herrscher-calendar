@@ -22,6 +22,7 @@ const (
 	googleBase              = "https://www.googleapis.com/calendar/v3"
 	maxResponseBytes        = 4 << 20
 	pageSize                = 250
+	paramMaxResults         = "maxResults"
 	maxPages                = 20
 	requestTimeout          = 20 * time.Second
 	allDayLayout            = "2006-01-02"
@@ -268,7 +269,7 @@ func (s *service) calendarList(ctx context.Context) ([]calendarEntry, error) {
 	token := ""
 	for range maxPages {
 		var page calendarListPage
-		query := url.Values{"maxResults": {strconv.Itoa(pageSize)}}
+		query := url.Values{paramMaxResults: {strconv.Itoa(pageSize)}}
 		if token != "" {
 			query.Set("pageToken", token)
 		}
@@ -290,11 +291,11 @@ func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([
 	for range maxPages {
 		var page eventsPage
 		query := url.Values{
-			"timeMin":      {win.from.Format(time.RFC3339)},
-			"timeMax":      {win.to.Format(time.RFC3339)},
-			"singleEvents": {"true"},
-			"orderBy":      {"startTime"},
-			"maxResults":   {strconv.Itoa(pageSize)},
+			"timeMin":       {win.from.Format(time.RFC3339)},
+			"timeMax":       {win.to.Format(time.RFC3339)},
+			"singleEvents":  {"true"},
+			"orderBy":       {"startTime"},
+			paramMaxResults: {strconv.Itoa(pageSize)},
 		}
 		if token != "" {
 			query.Set("pageToken", token)

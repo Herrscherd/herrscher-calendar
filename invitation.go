@@ -106,9 +106,9 @@ func parseUID(raw string) (string, error) {
 func (s *service) findByUID(ctx context.Context, calendar, uid string) (googleEvent, error) {
 	var page eventsPage
 	query := url.Values{
-		"iCalUID":     {uid},
-		"showDeleted": {"true"},
-		"maxResults":  {strconv.Itoa(pageSize)},
+		"iCalUID":       {uid},
+		"showDeleted":   {"true"},
+		paramMaxResults: {strconv.Itoa(pageSize)},
 	}
 	if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
 		return googleEvent{}, err
@@ -177,12 +177,12 @@ func (s *service) conflictsWith(ctx context.Context, win window, eventID string)
 		return nil, err
 	}
 	conflicts := []calendarEvent{}
-	for _, event := range events {
-		if event.ID == eventID || event.RecurringEventID == eventID {
+	for i := range events {
+		if events[i].ID == eventID || events[i].RecurringEventID == eventID {
 			continue
 		}
-		if overlapsBusy([]calendarEvent{event}, nil, win) {
-			conflicts = append(conflicts, event)
+		if overlapsBusy([]calendarEvent{events[i]}, nil, win) {
+			conflicts = append(conflicts, events[i])
 		}
 	}
 	return conflicts, nil
@@ -199,7 +199,7 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if err != nil {
 		return respondResult{}, err
 	}
-	if err := checkAnswerable(event, now); err != nil {
+	if err = checkAnswerable(event, now); err != nil {
 		return respondResult{}, err
 	}
 	own, found, err := ownAttendee(event.Attendees)
@@ -222,7 +222,7 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 		return respondResult{}, err
 	}
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(event.ID)
-	query := url.Values{"sendUpdates": {sendUpdatesAll}}
+	query := url.Values{paramSendUpdates: {sendUpdatesAll}}
 	var written googleEvent
 	if err := s.call(ctx, http.MethodPatch, endpoint, query, event.Etag, attendeesPatch{Attendees: attendees}, &written); err != nil {
 		return respondResult{}, err

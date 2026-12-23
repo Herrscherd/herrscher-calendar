@@ -29,6 +29,7 @@ func busyDuringInvitation(t *testing.T) string {
 }
 
 func noWrite(t *testing.T) func(http.ResponseWriter, *http.Request) {
+	t.Helper()
 	return func(writer http.ResponseWriter, request *http.Request) {
 		t.Errorf("%s reached the service, want no write", request.Method)
 		writer.WriteHeader(http.StatusInternalServerError)
