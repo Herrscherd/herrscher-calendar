@@ -34,6 +34,7 @@ const (
 	keyRemindAt          = "calendar.error.remind_at"
 	keyRemindersFull     = "calendar.error.reminders_full"
 	keyReminderDue       = "calendar.notice.reminder_due"
+	keyOutcomeUnknown    = "calendar.error.outcome_unknown"
 )
 
 type messageError struct {
@@ -97,6 +98,9 @@ func withMessage(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return &messageError{cause: err, key: keyOutcomeUnknown}
+	}
 	var serviceErr *ServiceError
 	if errors.As(err, &serviceErr) {
 		return &messageError{cause: err, key: keyService, params: map[string]any{"Status": serviceErr.Status}}
@@ -113,6 +117,13 @@ func messaged(handler func(context.Context, *service, contracts.OperationCall) (
 	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		output, err := handler(ctx, account, call)
 		return output, withMessage(err)
+	}
+}
+
+func writing(handler func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error)) func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		output, err := handler(ctx, account, call)
+		return output, writeFailure(err)
 	}
 }
 

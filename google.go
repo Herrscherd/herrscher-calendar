@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +25,7 @@ const (
 	maxPages                = 20
 	requestTimeout          = 20 * time.Second
 	allDayLayout            = "2006-01-02"
+	statusConfirmed         = "confirmed"
 	statusCancelled         = "cancelled"
 	transparencyTransparent = "transparent"
 	maxTitleRunes           = 200
@@ -96,15 +98,21 @@ type googleTime struct {
 	Date     string `json:"date"`
 }
 
+type googleOrganizer struct {
+	Self bool `json:"self"`
+}
+
 type googleEvent struct {
-	ID           string            `json:"id"`
-	Etag         string            `json:"etag,omitempty"`
-	Status       string            `json:"status"`
-	Summary      string            `json:"summary"`
-	Transparency string            `json:"transparency"`
-	Start        googleTime        `json:"start"`
-	End          googleTime        `json:"end"`
-	Attendees    []json.RawMessage `json:"attendees,omitempty"`
+	ID               string            `json:"id"`
+	Etag             string            `json:"etag,omitempty"`
+	Status           string            `json:"status"`
+	Summary          string            `json:"summary"`
+	Transparency     string            `json:"transparency"`
+	RecurringEventID string            `json:"recurringEventId,omitempty"`
+	Organizer        googleOrganizer   `json:"organizer"`
+	Start            googleTime        `json:"start"`
+	End              googleTime        `json:"end"`
+	Attendees        []json.RawMessage `json:"attendees,omitempty"`
 }
 
 type eventsPage struct {
@@ -118,15 +126,17 @@ type rawEvent struct {
 }
 
 type calendarEvent struct {
-	Calendar     string    `json:"calendar"`
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Status       string    `json:"-"`
-	Transparency string    `json:"-"`
-	Start        time.Time `json:"start"`
-	End          time.Time `json:"end"`
-	AllDay       bool      `json:"all_day"`
-	Origin       string    `json:"origin"`
+	Calendar         string    `json:"calendar"`
+	ID               string    `json:"id"`
+	Title            string    `json:"title"`
+	Status           string    `json:"-"`
+	Transparency     string    `json:"-"`
+	RecurringEventID string    `json:"-"`
+	OrganizedBySelf  bool      `json:"-"`
+	Start            time.Time `json:"start"`
+	End              time.Time `json:"end"`
+	AllDay           bool      `json:"all_day"`
+	Origin           string    `json:"origin"`
 }
 
 func (s *service) get(ctx context.Context, endpoint string, query url.Values, out any) error {
@@ -137,6 +147,11 @@ func (s *service) fetchEvent(ctx context.Context, endpoint string) (googleEvent,
 	var event googleEvent
 	err := s.get(ctx, endpoint, url.Values{}, &event)
 	return event, err
+}
+
+func neverConnected(err error) bool {
+	failure, found := errors.AsType[*net.OpError](err)
+	return found && failure.Op == "dial"
 }
 
 func (s *service) call(ctx context.Context, method, endpoint string, query url.Values, ifMatch string, payload, out any) (err error) {
@@ -161,33 +176,38 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 		request.Header.Set("Content-Type", "application/json")
 	}
 	response, err := s.client.Do(request)
-	if err != nil {
+	if neverConnected(err) {
 		return ErrServiceUnreachable
+	}
+	if err != nil {
+		return departed(method, ErrServiceUnreachable, true)
 	}
 	defer func() {
 		err = errors.Join(err, response.Body.Close())
 	}()
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
-		return ErrAccessRefused
+		return departed(method, ErrAccessRefused, false)
 	case response.StatusCode == http.StatusNotFound:
-		return ErrNotFound
+		return departed(method, ErrNotFound, false)
 	case response.StatusCode == http.StatusForbidden:
-		return refusedForbidden(response.Body)
+		return departed(method, refusedForbidden(response.Body), false)
 	case response.StatusCode == http.StatusPreconditionFailed:
-		return ErrEventChanged
+		return departed(method, ErrEventChanged, false)
+	case response.StatusCode >= http.StatusInternalServerError:
+		return departed(method, &ServiceError{Status: response.StatusCode}, true)
 	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
-		return &ServiceError{Status: response.StatusCode}
+		return departed(method, &ServiceError{Status: response.StatusCode}, false)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return ErrServiceUnreachable
+		return departed(method, ErrServiceUnreachable, true)
 	}
 	if len(body) > maxResponseBytes {
-		return ErrResponseTooLarge
+		return departed(method, ErrResponseTooLarge, true)
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return ErrResponseInvalid
+		return departed(method, ErrResponseInvalid, true)
 	}
 	return nil
 }
@@ -318,15 +338,17 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 		return calendarEvent{}, err
 	}
 	return calendarEvent{
-		Calendar:     raw.Calendar,
-		ID:           raw.Event.ID,
-		Title:        cleanTitle(raw.Event.Summary),
-		Status:       raw.Event.Status,
-		Transparency: raw.Event.Transparency,
-		Start:        start.In(zone),
-		End:          end.In(zone),
-		AllDay:       allDay,
-		Origin:       originCalendar,
+		Calendar:         raw.Calendar,
+		ID:               raw.Event.ID,
+		Title:            cleanTitle(raw.Event.Summary),
+		Status:           raw.Event.Status,
+		Transparency:     raw.Event.Transparency,
+		RecurringEventID: raw.Event.RecurringEventID,
+		OrganizedBySelf:  raw.Event.Organizer.Self,
+		Start:            start.In(zone),
+		End:              end.In(zone),
+		AllDay:           allDay,
+		Origin:           originCalendar,
 	}, nil
 }
 
