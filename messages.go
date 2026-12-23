@@ -34,6 +34,7 @@ const (
 	keyRemindAt          = "calendar.error.remind_at"
 	keyRemindersFull     = "calendar.error.reminders_full"
 	keyReminderDue       = "calendar.notice.reminder_due"
+	keyOutcomeUnknown    = "calendar.error.outcome_unknown"
 )
 
 type messageError struct {
@@ -96,6 +97,9 @@ func messageMappings() []messageMapping {
 func withMessage(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return &messageError{cause: err, key: keyOutcomeUnknown}
 	}
 	var serviceErr *ServiceError
 	if errors.As(err, &serviceErr) {

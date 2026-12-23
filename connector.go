@@ -3,6 +3,8 @@ package calendar
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ const (
 	operationFree      = "free"
 	operationCreate    = "create"
 	operationInvite    = "invite"
+	operationBook      = "book"
 	operationLink      = "link"
 	operationUnlink    = "unlink"
 	originCalendar     = "calendar"
@@ -141,6 +144,14 @@ func connectorWith() *contracts.Connector {
 				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
 			},
 		}, messaged(inviteCall)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationBook, Help: "calendar.op.book", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
+				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
+			},
+			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
+		}, messaged(bookCall)),
 	).WithHooks(contracts.ConnectorHooks{
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,
@@ -337,6 +348,30 @@ func inviteCall(ctx context.Context, account *service, call contracts.OperationC
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: result}, nil
+}
+
+func bookCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	win, err := readWindow(call)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	if call.OccupationsCapped {
+		return contracts.OperationOutput{}, unsent(ErrOccupationsCapped)
+	}
+	title, _ := call.Value(paramTitle)
+	raw, _ := call.Value(paramEmails)
+	result, err := account.bookEvent(ctx, call.Path(paramCalendar).String(), title, win, call.Occupations, strings.Split(raw, ","))
+	if err != nil && !errors.Is(err, ErrOutcomeUnknown) {
+		err = unsent(err)
+	}
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: result}, nil
+}
+
+func unsent(err error) error {
+	return fmt.Errorf("%w: %w", contracts.ErrConnectorUnsent, err)
 }
 
 func sortEvents(events []calendarEvent) {

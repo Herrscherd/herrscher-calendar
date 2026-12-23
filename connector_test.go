@@ -41,6 +41,9 @@ func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
 	if specs[operationInvite].Proposable {
 		t.Error("operation invite is proposable")
 	}
+	if specs[operationBook].Proposable {
+		t.Error("operation book is proposable")
+	}
 }
 
 func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
@@ -54,6 +57,7 @@ func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T)
 		operationFree:      contracts.EffectRead,
 		operationCreate:    contracts.EffectWrite,
 		operationInvite:    contracts.EffectAdmin,
+		operationBook:      contracts.EffectAdmin,
 		operationLink:      contracts.EffectAdmin,
 		operationRemind:    contracts.EffectWrite,
 		operationReminders: contracts.EffectRead,
@@ -196,7 +200,7 @@ func (k keptSecrets) Replace(_ context.Context, key string, secret contracts.Con
 
 func TestTheCalendarOfCreateAndInviteIsAScopedPath(t *testing.T) {
 	for _, spec := range connectorWith().Operations() {
-		if spec.Name != operationCreate && spec.Name != operationInvite {
+		if spec.Name != operationCreate && spec.Name != operationInvite && spec.Name != operationBook {
 			continue
 		}
 		param, found := paramNamed(spec.Params, paramCalendar)
@@ -213,4 +217,24 @@ func paramNamed(params []contracts.OperationParam, name string) (contracts.Opera
 		}
 	}
 	return contracts.OperationParam{}, false
+}
+
+func TestBookIsReservedToTheOperatorAndPassesTheContractValidation(t *testing.T) {
+	connector := connectorWith()
+	if err := connector.Validate(); err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+	for _, spec := range connector.Operations() {
+		if spec.Name != operationBook {
+			continue
+		}
+		if spec.Effect != contracts.EffectAdmin || spec.Access().Level != contracts.LevelAdmin {
+			t.Fatalf("book declares effect %v and access %+v, want admin only", spec.Effect, spec.Access())
+		}
+		if spec.Proposable {
+			t.Fatal("book is proposable: an agent could propose the invitations")
+		}
+		return
+	}
+	t.Fatal("the connector declares no book operation")
 }

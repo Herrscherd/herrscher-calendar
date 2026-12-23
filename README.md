@@ -39,6 +39,16 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   Google Calendar to send invitations, so Google may also send an update to the
   people already on the event: the connector cannot limit that send to the new
   ones.
+- `book` reserves a slot in one exposed calendar with its invitees, in a single
+  call that asks Google Calendar to send the invitations. It is an effect
+  admin: only the operator runs it, never a session, and it is not proposable.
+  The addresses, the exposure of the calendar and the free time are checked
+  before any write, so a busy slot, an invalid address or a hidden calendar
+  writes nothing. When an event of the calendar already has the same title and
+  start, `book` keeps it and adds only the invitees missing from it, without a
+  second event. When the service does not confirm the event, the answer says
+  the outcome is unknown and a new `book` on the same slot checks and keeps it.
+  The answer is the event, its invitees and whether it was kept.
 
 - `remind` keeps a reminder in one exposed calendar of an account, at an RFC
   3339 time. It is an effect write and proposable, like `create`: an agent may

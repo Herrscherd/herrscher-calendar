@@ -34,6 +34,8 @@
   {"id": "calendar.free.minutes", "description": "Durée d'un créneau libre", "other": "{{.Minutes}} min"},
   {"id": "calendar.op.create", "description": "Aide de l'opération calendar create", "other": "créer un événement dans un calendrier exposé d'un compte, sans invité ; demande l'accord de l'opérateur à chaque fois"},
   {"id": "calendar.op.invite", "description": "Aide de l'opération calendar invite", "other": "ajouter des invités à un événement d'un calendrier exposé ; réservé à l'opérateur, envoie les invitations"},
+  {"id": "calendar.op.book", "description": "Aide de l'opération calendar book", "other": "créer un événement dans un calendrier exposé d'un compte avec ses invités en un seul appel, et envoyer les invitations ; garde l'événement déjà présent à ce début et n'ajoute que les invités manquants ; réservé à l'opérateur"},
+  {"id": "calendar.error.outcome_unknown", "description": "Texte d'erreur du connecteur agenda", "other": "Google Agenda n'a pas confirmé l'événement : il a peut-être été gardé. Réserve le même créneau pour vérifier, il garde l'événement et ajoute les invités manquants."},
   {"id": "calendar.param.calendar", "description": "Aide du paramètre calendar", "other": "le calendrier exposé, par son identifiant tel que calendar list le montre"},
   {"id": "calendar.param.title", "description": "Aide du paramètre title", "other": "le titre de l'événement"},
   {"id": "calendar.param.event", "description": "Aide du paramètre event", "other": "l'identifiant de l'événement auquel inviter des personnes"},

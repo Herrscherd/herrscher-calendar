@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -32,6 +33,8 @@ var (
 	ErrInviteeInvalid = errors.New("the invitees must be email addresses separated by commas, fifty at most")
 	// ErrEventUnversioned reports an event the service sent without the version a change needs, so nothing is written.
 	ErrEventUnversioned = errors.New("the calendar service sent the event without the version needed to change it")
+	// ErrOutcomeUnknown reports a write the calendar service may have kept before the answer was lost: booking again keeps the event.
+	ErrOutcomeUnknown = errors.New("the calendar service did not confirm the write: it may have been kept, book again to check")
 )
 
 type attendee struct {
@@ -44,9 +47,10 @@ type writtenTime struct {
 }
 
 type newEvent struct {
-	Summary string      `json:"summary"`
-	Start   writtenTime `json:"start"`
-	End     writtenTime `json:"end"`
+	Summary   string      `json:"summary"`
+	Start     writtenTime `json:"start"`
+	End       writtenTime `json:"end"`
+	Attendees []attendee  `json:"attendees,omitempty"`
 }
 
 type attendeesPatch struct {
@@ -63,6 +67,12 @@ type invitation struct {
 	Event    string   `json:"event"`
 	Invitees []string `json:"invitees"`
 	Added    bool     `json:"added"`
+}
+
+type booking struct {
+	Event    calendarEvent `json:"event"`
+	Invitees []string      `json:"invitees"`
+	Kept     bool          `json:"kept"`
 }
 
 func (s *service) exposes(calendar string) bool {
@@ -92,7 +102,7 @@ func (s *service) createEvent(ctx context.Context, calendar, title string, win w
 		Start:   writtenTime{DateTime: win.from.Format(time.RFC3339), TimeZone: win.zone.String()},
 		End:     writtenTime{DateTime: win.to.Format(time.RFC3339), TimeZone: win.zone.String()},
 	}
-	created, err := s.insertEvent(ctx, calendar, body)
+	created, err := s.insertEvent(ctx, calendar, body, sendUpdatesNone)
 	if err != nil {
 		return creation{}, err
 	}
@@ -100,9 +110,71 @@ func (s *service) createEvent(ctx context.Context, calendar, title string, win w
 	return creation{Event: event}, err
 }
 
-func (s *service) insertEvent(ctx context.Context, calendar string, body newEvent) (googleEvent, error) {
+func (s *service) bookEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, emails []string) (booking, error) {
+	if !s.exposes(calendar) {
+		return booking{}, ErrCalendarHidden
+	}
+	addresses, err := parseInvitees(emails)
+	if err != nil {
+		return booking{}, err
+	}
+	summary := strings.TrimSpace(cleanTitle(title))
+	if summary == "" {
+		return booking{}, ErrTitleInvalid
+	}
+	busy, err := s.events(ctx, calendar, win)
+	if err != nil {
+		return booking{}, err
+	}
+	if existing, found := sameEvent(busy, summary, win.from); found {
+		return s.keepBooked(ctx, calendar, existing, addresses)
+	}
+	if overlapsBusy(busy, occupations, win) {
+		return booking{}, ErrEventConflict
+	}
+	body := newEvent{
+		Summary:   summary,
+		Start:     writtenTime{DateTime: win.from.Format(time.RFC3339), TimeZone: win.zone.String()},
+		End:       writtenTime{DateTime: win.to.Format(time.RFC3339), TimeZone: win.zone.String()},
+		Attendees: attendeesOf(addresses),
+	}
+	created, err := s.insertEvent(ctx, calendar, body, sendUpdatesAll)
+	if err != nil {
+		return booking{}, unknownOutcome(err)
+	}
+	event, err := convertEvent(rawEvent{Calendar: calendar, Event: created}, win.zone)
+	if err != nil {
+		return booking{}, unknownOutcome(err)
+	}
+	return booking{Event: event, Invitees: addresses}, nil
+}
+
+func (s *service) keepBooked(ctx context.Context, calendar string, existing calendarEvent, addresses []string) (booking, error) {
+	result, err := s.inviteParsed(ctx, calendar, existing.ID, addresses)
+	if err != nil {
+		return booking{}, unknownOutcome(err)
+	}
+	return booking{Event: existing, Invitees: result.Invitees, Kept: true}, nil
+}
+
+func unknownOutcome(err error) error {
+	if errors.Is(err, ErrAccessRefused) || errors.Is(err, ErrAccessDenied) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
+}
+
+func attendeesOf(addresses []string) []attendee {
+	attendees := make([]attendee, 0, len(addresses))
+	for _, address := range addresses {
+		attendees = append(attendees, attendee{Email: address})
+	}
+	return attendees
+}
+
+func (s *service) insertEvent(ctx context.Context, calendar string, body newEvent, sendUpdates string) (googleEvent, error) {
 	var created googleEvent
-	query := url.Values{"sendUpdates": {sendUpdatesNone}}
+	query := url.Values{"sendUpdates": {sendUpdates}}
 	err := s.call(ctx, http.MethodPost, calendarEventsPath(calendar), query, "", body, &created)
 	return created, err
 }
@@ -127,6 +199,10 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	if err != nil {
 		return invitation{}, err
 	}
+	return s.inviteParsed(ctx, calendar, eventID, addresses)
+}
+
+func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, addresses []string) (invitation, error) {
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(eventID)
 	current, err := s.fetchEvent(ctx, endpoint)
 	if err != nil {
