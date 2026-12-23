@@ -55,6 +55,30 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   error and says nothing was kept. A read that fails before the write is a
   failure before anything left, so nothing was written. The answer is the event,
   its invitees and whether it was kept.
+- `invitation` reads an invitation from the mail by its iCalendar UID, looked up
+  in the exposed calendars. It is an effect read, so a session may run it. The
+  answer gives the event (title, organizer, start, end, location, recurrence),
+  the answer the account has given so far, and the busy events of the exposed
+  calendars that overlap the event. The invitation itself is never a conflict.
+  When nothing overlaps, the answer says so. A UID that no exposed event carries
+  is a typed refusal (`ErrInvitationNotFound`). For a recurring series, the
+  conflicts are those overlapping the series' own time, as the series is listed.
+- `respond` answers yes or no to an invitation by its UID. It is an effect
+  admin, reserved to the operator and not proposable, so no agent can reach it.
+  It changes only the `responseStatus` of the account's own attendee entry: the
+  other invitees and their fields are sent back as they were read. The write
+  carries the etag read just before as `If-Match` and asks Google Calendar to
+  send the update to the organizer (`sendUpdates=all`). An etag that changed
+  since the read is a refusal (`ErrEventChanged`): nothing is overwritten and the
+  call is not replayed. When the account already gave that answer, nothing is
+  written and the answer says so. A cancelled event, an event the account
+  organizes, a single event that is already over, and an event that does not
+  list the account as an invitee are typed refusals (`ErrEventCancelled`,
+  `ErrOrganizerSelf`, `ErrEventPast`, `ErrNotParticipant`). A recurring series is
+  answered as a whole: the answer applies to every occurrence, the past is not
+  checked for a series, and the answer says so. The write follows the shared
+  unknown-outcome rule below: a relaunch after an unknown outcome finds the
+  answer already given and writes nothing.
 
 ### The same event
 
@@ -69,9 +93,9 @@ and a cancelled, transparent or non-overlapping one does not block it.
 
 ### Unknown outcome
 
-`create`, `invite` and `book` share one rule. An outcome is unknown only when
-the write itself (the `POST` that creates the event or the `PATCH` that adds
-invitees) may have left the machine and the answer was lost or unusable: a
+`create`, `invite`, `book` and `respond` share one rule. An outcome is unknown
+only when the write itself (the `POST` that creates the event or the `PATCH`
+that adds invitees or records an answer) may have left the machine and the answer was lost or unusable: a
 transport error, a 5xx, or an answer that cannot be read or is too large after
 a 2xx. A 4xx is a certain refusal, and nothing was kept. An access token that is
 missing, a body that cannot be built, a read that fails before the write, or a
@@ -81,10 +105,10 @@ unknown outcome keeps what is already there and never doubles it.
 
 ### Where the operator's access rule lives
 
-The declaration of `book` (effect admin, admin level, not proposable) is proven
-by this connector's tests against the contract. The rule that keeps an agent
-from reaching `book` lives in the host, not in this repository: the tests here
-show the declaration only.
+The declarations of `book` and `respond` (effect admin, admin level, not
+proposable) are proven by this connector's tests against the contract. The rule
+that keeps an agent from reaching them lives in the host, not in this
+repository: the tests here show the declarations only.
 
 - `remind` keeps a reminder in one exposed calendar of an account, at an RFC
   3339 time. It is an effect write and proposable, like `create`: an agent may

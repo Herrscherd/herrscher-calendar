@@ -1,0 +1,337 @@
+package calendar
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	paramUID    = "uid"
+	paramAnswer = "answer"
+	answerYes   = "yes"
+	answerNo    = "no"
+	maxUIDBytes = 255
+)
+
+var (
+	// ErrInvitationNotFound reports a UID that no event of the calendars the instance exposes carries.
+	ErrInvitationNotFound = errors.New("no event of the exposed calendars carries that UID")
+	// ErrUIDInvalid reports a UID that is empty, too long, or holds a space or a control character.
+	ErrUIDInvalid = errors.New("the invitation needs its UID: one value of at most 255 characters, without spaces")
+	// ErrAnswerInvalid reports an answer that is neither yes nor no.
+	ErrAnswerInvalid = errors.New("the answer must be yes or no")
+	// ErrNotParticipant reports an event whose invitees do not include the account.
+	ErrNotParticipant = errors.New("the account is not an invitee of that event")
+	// ErrEventCancelled reports an event that its organizer cancelled.
+	ErrEventCancelled = errors.New("the event is cancelled")
+	// ErrEventPast reports a single event that is already over.
+	ErrEventPast = errors.New("the event is already over")
+	// ErrOrganizerSelf reports an event the account organizes, which has no answer to give.
+	ErrOrganizerSelf = errors.New("the account organizes that event: it has no answer to give")
+)
+
+type rsvp int
+
+const (
+	rsvpYes rsvp = iota + 1
+	rsvpNo
+)
+
+func parseRSVP(raw string) (rsvp, error) {
+	switch raw {
+	case answerYes:
+		return rsvpYes, nil
+	case answerNo:
+		return rsvpNo, nil
+	}
+	return 0, ErrAnswerInvalid
+}
+
+func (answer rsvp) responseStatus() string {
+	switch answer {
+	case rsvpYes:
+		return "accepted"
+	case rsvpNo:
+		return "declined"
+	}
+	return ""
+}
+
+type googleAttendee struct {
+	Email          string `json:"email"`
+	ResponseStatus string `json:"responseStatus"`
+	Self           bool   `json:"self"`
+}
+
+type invitationView struct {
+	Calendar  string          `json:"calendar"`
+	Event     string          `json:"event"`
+	UID       string          `json:"uid"`
+	Title     string          `json:"title"`
+	Organizer string          `json:"organizer"`
+	Start     time.Time       `json:"start"`
+	End       time.Time       `json:"end"`
+	Location  string          `json:"location,omitempty"`
+	Recurring bool            `json:"recurring"`
+	Response  string          `json:"response,omitempty"`
+	Conflicts []calendarEvent `json:"conflicts"`
+}
+
+type respondResult struct {
+	Calendar  string `json:"calendar"`
+	Event     string `json:"event"`
+	Response  string `json:"response"`
+	Recurring bool   `json:"recurring"`
+	Changed   bool   `json:"changed"`
+}
+
+func parseUID(raw string) (string, error) {
+	if raw == "" || len(raw) > maxUIDBytes || strings.ContainsFunc(raw, func(char rune) bool {
+		return unicode.IsSpace(char) || unicode.IsControl(char)
+	}) {
+		return "", ErrUIDInvalid
+	}
+	return raw, nil
+}
+
+func (s *service) findByUID(ctx context.Context, calendar, uid string) (googleEvent, error) {
+	var page eventsPage
+	query := url.Values{
+		"iCalUID":     {uid},
+		"showDeleted": {"true"},
+		"maxResults":  {strconv.Itoa(pageSize)},
+	}
+	if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
+		return googleEvent{}, err
+	}
+	if len(page.Items) == 0 {
+		return googleEvent{}, ErrInvitationNotFound
+	}
+	return page.Items[0], nil
+}
+
+func (s *service) findInvitation(ctx context.Context, uid string) (string, googleEvent, error) {
+	for _, calendar := range s.exposed {
+		event, err := s.findByUID(ctx, calendar, uid)
+		if errors.Is(err, ErrInvitationNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", googleEvent{}, err
+		}
+		return calendar, event, nil
+	}
+	return "", googleEvent{}, ErrInvitationNotFound
+}
+
+func (s *service) invitation(ctx context.Context, uid string, zone *time.Location) (invitationView, error) {
+	if _, err := parseUID(uid); err != nil {
+		return invitationView{}, err
+	}
+	calendar, raw, err := s.findInvitation(ctx, uid)
+	if err != nil {
+		return invitationView{}, err
+	}
+	event, err := convertEvent(rawEvent{Calendar: calendar, Event: raw}, zone)
+	if err != nil {
+		return invitationView{}, err
+	}
+	conflicts, err := s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, raw.ID)
+	if err != nil {
+		return invitationView{}, err
+	}
+	own, found, err := ownAttendee(raw.Attendees)
+	if err != nil {
+		return invitationView{}, err
+	}
+	view := invitationView{
+		Calendar:  calendar,
+		Event:     raw.ID,
+		UID:       uid,
+		Title:     event.Title,
+		Organizer: raw.Organizer.Email,
+		Start:     event.Start,
+		End:       event.End,
+		Location:  raw.Location,
+		Recurring: len(raw.Recurrence) > 0,
+		Conflicts: conflicts,
+	}
+	if found {
+		view.Response = own.ResponseStatus
+	}
+	return view, nil
+}
+
+func (s *service) conflictsWith(ctx context.Context, win window, eventID string) ([]calendarEvent, error) {
+	events, err := s.eventsOfExposed(ctx, win)
+	if err != nil {
+		return nil, err
+	}
+	conflicts := []calendarEvent{}
+	for _, event := range events {
+		if event.ID == eventID || event.RecurringEventID == eventID {
+			continue
+		}
+		if overlapsBusy([]calendarEvent{event}, nil, win) {
+			conflicts = append(conflicts, event)
+		}
+	}
+	return conflicts, nil
+}
+
+func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp, now time.Time) (respondResult, error) {
+	if !s.exposes(calendar) {
+		return respondResult{}, ErrCalendarHidden
+	}
+	if _, err := parseUID(uid); err != nil {
+		return respondResult{}, err
+	}
+	event, err := s.findByUID(ctx, calendar, uid)
+	if err != nil {
+		return respondResult{}, err
+	}
+	if err := checkAnswerable(event, now); err != nil {
+		return respondResult{}, err
+	}
+	own, found, err := ownAttendee(event.Attendees)
+	if err != nil {
+		return respondResult{}, err
+	}
+	if !found {
+		return respondResult{}, ErrNotParticipant
+	}
+	target := answer.responseStatus()
+	result := respondResult{Calendar: calendar, Event: event.ID, Response: target, Recurring: len(event.Recurrence) > 0}
+	if own.ResponseStatus == target {
+		return result, nil
+	}
+	if event.Etag == "" {
+		return respondResult{}, ErrEventUnversioned
+	}
+	attendees, err := answeredAttendees(event.Attendees, target)
+	if err != nil {
+		return respondResult{}, err
+	}
+	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(event.ID)
+	query := url.Values{"sendUpdates": {sendUpdatesAll}}
+	var written googleEvent
+	if err := s.call(ctx, http.MethodPatch, endpoint, query, event.Etag, attendeesPatch{Attendees: attendees}, &written); err != nil {
+		return respondResult{}, err
+	}
+	result.Changed = true
+	return result, nil
+}
+
+func checkAnswerable(event googleEvent, now time.Time) error {
+	if event.Status == statusCancelled {
+		return ErrEventCancelled
+	}
+	if event.Organizer.Self {
+		return ErrOrganizerSelf
+	}
+	if len(event.Recurrence) > 0 {
+		return nil
+	}
+	end, _, err := eventInstant(event.End, time.UTC)
+	if err != nil {
+		return err
+	}
+	if !end.After(now) {
+		return ErrEventPast
+	}
+	return nil
+}
+
+func ownAttendee(raws []json.RawMessage) (googleAttendee, bool, error) {
+	for _, raw := range raws {
+		var attendee googleAttendee
+		if err := json.Unmarshal(raw, &attendee); err != nil {
+			return googleAttendee{}, false, ErrResponseInvalid
+		}
+		if attendee.Self {
+			return attendee, true, nil
+		}
+	}
+	return googleAttendee{}, false, nil
+}
+
+func answeredAttendees(raws []json.RawMessage, responseStatus string) ([]json.RawMessage, error) {
+	answered := make([]json.RawMessage, 0, len(raws))
+	for _, raw := range raws {
+		var attendee googleAttendee
+		if err := json.Unmarshal(raw, &attendee); err != nil {
+			return nil, ErrResponseInvalid
+		}
+		if !attendee.Self {
+			answered = append(answered, raw)
+			continue
+		}
+		rewritten, err := withResponseStatus(raw, responseStatus)
+		if err != nil {
+			return nil, err
+		}
+		answered = append(answered, rewritten)
+	}
+	return answered, nil
+}
+
+func withResponseStatus(raw json.RawMessage, responseStatus string) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, ErrResponseInvalid
+	}
+	status, err := json.Marshal(responseStatus)
+	if err != nil {
+		return nil, err
+	}
+	fields["responseStatus"] = status
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func invitationCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	zone, err := readZone(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	uid, _ := call.Value(paramUID)
+	result, err := account.invitation(ctx, uid, zone)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: result}, nil
+}
+
+func respondCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	raw, _ := call.Value(paramAnswer)
+	answer, err := parseRSVP(raw)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	uid, _ := call.Value(paramUID)
+	result, err := account.respond(ctx, call.Path(paramCalendar).String(), uid, answer, time.Now())
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: result}, nil
+}
+
+func uidParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramUID, Help: "calendar.param.uid", Role: contracts.ParamValue, Required: true}
+}
+
+func answerParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramAnswer, Help: "calendar.param.answer", Role: contracts.ParamValue, Required: true}
+}

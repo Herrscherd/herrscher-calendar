@@ -11,23 +11,25 @@ import (
 )
 
 const (
-	operationCalendars = "calendars"
-	operationEvents    = "events"
-	operationFree      = "free"
-	operationCreate    = "create"
-	operationInvite    = "invite"
-	operationBook      = "book"
-	operationLink      = "link"
-	operationUnlink    = "unlink"
-	originCalendar     = "calendar"
-	paramAccount       = "account"
-	paramCalendar      = "calendar"
-	paramEvent         = "event"
-	paramMeeting       = "meeting"
-	paramSession       = "session"
-	paramEmails        = "emails"
-	paramTitle         = "title"
-	maxEventsBytes     = 4 << 20
+	operationCalendars  = "calendars"
+	operationEvents     = "events"
+	operationFree       = "free"
+	operationCreate     = "create"
+	operationInvite     = "invite"
+	operationBook       = "book"
+	operationLink       = "link"
+	operationUnlink     = "unlink"
+	operationInvitation = "invitation"
+	operationRespond    = "respond"
+	originCalendar      = "calendar"
+	paramAccount        = "account"
+	paramCalendar       = "calendar"
+	paramEvent          = "event"
+	paramMeeting        = "meeting"
+	paramSession        = "session"
+	paramEmails         = "emails"
+	paramTitle          = "title"
+	maxEventsBytes      = 4 << 20
 )
 
 type calendarListing struct {
@@ -150,6 +152,14 @@ func connectorWith(base string) *contracts.Connector {
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(writing(bookCall))),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationInvitation, Help: "calendar.op.invitation", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{accountParam(), uidParam(), zoneParam()},
+		}, messaged(invitationCall)).WithText(invitationText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRespond, Help: "calendar.op.respond", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), calendarParam(), uidParam(), answerParam()},
+		}, messaged(writing(respondCall))).WithText(respondText),
 	).WithHooks(contracts.ConnectorHooks{
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,

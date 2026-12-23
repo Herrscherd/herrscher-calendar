@@ -24,6 +24,7 @@ func writeOperations() []writeOperation {
 		{name: operationCreate, verb: http.MethodPost, run: createEventCall},
 		{name: operationInvite, verb: http.MethodPatch, run: inviteCall},
 		{name: operationBook, verb: http.MethodPost, run: bookCall},
+		{name: operationRespond, verb: http.MethodPatch, run: respondCall},
 	}
 }
 
@@ -35,6 +36,8 @@ func writeCallFor(t *testing.T, operation string) contracts.OperationCall {
 		delete(call.Values, paramEmails)
 	case operationInvite:
 		call.Values = map[string]string{paramEvent: "ev1", paramEmails: "ana@example.com"}
+	case operationRespond:
+		call.Values = map[string]string{paramUID: "uid1@example.com", paramAnswer: answerYes}
 	}
 	return call
 }
@@ -42,6 +45,10 @@ func writeCallFor(t *testing.T, operation string) contracts.OperationCall {
 func answerReads(t *testing.T, writer http.ResponseWriter, request *http.Request) {
 	t.Helper()
 	if strings.HasSuffix(request.URL.Path, "/events") {
+		if request.URL.Query().Has("iCalUID") {
+			reply(t, writer, `{"items":[`+invitationJSON+`]}`)
+			return
+		}
 		reply(t, writer, `{"items":[]}`)
 		return
 	}

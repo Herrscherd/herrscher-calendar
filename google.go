@@ -99,7 +99,8 @@ type googleTime struct {
 }
 
 type googleOrganizer struct {
-	Self bool `json:"self"`
+	Email string `json:"email"`
+	Self  bool   `json:"self"`
 }
 
 type googleEvent struct {
@@ -107,8 +108,10 @@ type googleEvent struct {
 	Etag             string            `json:"etag,omitempty"`
 	Status           string            `json:"status"`
 	Summary          string            `json:"summary"`
+	Location         string            `json:"location,omitempty"`
 	Transparency     string            `json:"transparency"`
 	RecurringEventID string            `json:"recurringEventId,omitempty"`
+	Recurrence       []string          `json:"recurrence,omitempty"`
 	Organizer        googleOrganizer   `json:"organizer"`
 	Start            googleTime        `json:"start"`
 	End              googleTime        `json:"end"`
