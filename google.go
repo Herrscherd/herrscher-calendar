@@ -111,6 +111,7 @@ type googleEvent struct {
 	Summary          string            `json:"summary"`
 	Location         string            `json:"location,omitempty"`
 	Transparency     string            `json:"transparency"`
+	ICalUID          string            `json:"iCalUID,omitempty"`
 	RecurringEventID string            `json:"recurringEventId,omitempty"`
 	Recurrence       []string          `json:"recurrence,omitempty"`
 	Organizer        googleOrganizer   `json:"organizer"`
@@ -136,6 +137,7 @@ type calendarEvent struct {
 	Title            string    `json:"title"`
 	Status           string    `json:"-"`
 	Transparency     string    `json:"-"`
+	ICalUID          string    `json:"-"`
 	RecurringEventID string    `json:"-"`
 	OrganizedBySelf  bool      `json:"-"`
 	Start            time.Time `json:"start"`
@@ -350,6 +352,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 		Title:            cleanTitle(raw.Event.Summary),
 		Status:           raw.Event.Status,
 		Transparency:     raw.Event.Transparency,
+		ICalUID:          raw.Event.ICalUID,
 		RecurringEventID: raw.Event.RecurringEventID,
 		OrganizedBySelf:  raw.Event.Organizer.Self,
 		Start:            start.In(zone),

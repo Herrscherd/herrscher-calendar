@@ -101,3 +101,23 @@ func TestTheInvitedCopyWinsAcrossTwoCalendars(t *testing.T) {
 		t.Fatalf("view = %+v, want the live invitation of the shared calendar", view)
 	}
 }
+
+func TestTheSameInvitationInAnotherCalendarIsNotAConflict(t *testing.T) {
+	mirror := variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev2"`)
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		listing := invitationJSON
+		if strings.Contains(request.URL.Path, "shared@example.com") {
+			listing = mirror
+		}
+		reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
+	})
+	service.exposed = []string{primaryCalendar, "shared@example.com"}
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Event != "ev1" || len(view.Conflicts) != 0 {
+		t.Fatalf("view = %+v, want ev1 with no conflict against its own copy", view)
+	}
+}

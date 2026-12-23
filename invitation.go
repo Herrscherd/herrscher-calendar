@@ -230,7 +230,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 	}
 	var conflicts []calendarEvent
 	if !isCancelled(raw) {
-		conflicts, err = s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, raw.ID)
+		conflicts, err = s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, uid)
 		if err != nil {
 			return invitationView{}, err
 		}
@@ -259,14 +259,14 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 	return view, nil
 }
 
-func (s *service) conflictsWith(ctx context.Context, win window, eventID string) ([]calendarEvent, error) {
+func (s *service) conflictsWith(ctx context.Context, win window, uid string) ([]calendarEvent, error) {
 	events, err := s.eventsOfExposed(ctx, win)
 	if err != nil {
 		return nil, err
 	}
 	conflicts := []calendarEvent{}
 	for index := range events {
-		if events[index].ID == eventID || events[index].RecurringEventID == eventID {
+		if events[index].ICalUID == uid {
 			continue
 		}
 		if overlapsBusy([]calendarEvent{events[index]}, nil, win) {
