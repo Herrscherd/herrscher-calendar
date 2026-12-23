@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -148,6 +149,11 @@ func (s *service) fetchEvent(ctx context.Context, endpoint string) (googleEvent,
 	return event, err
 }
 
+func neverConnected(err error) bool {
+	failure, found := errors.AsType[*net.OpError](err)
+	return found && failure.Op == "dial"
+}
+
 func (s *service) call(ctx context.Context, method, endpoint string, query url.Values, ifMatch string, payload, out any) (err error) {
 	token, err := s.secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
@@ -170,6 +176,9 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 		request.Header.Set("Content-Type", "application/json")
 	}
 	response, err := s.client.Do(request)
+	if neverConnected(err) {
+		return ErrServiceUnreachable
+	}
 	if err != nil {
 		return departed(method, ErrServiceUnreachable, true)
 	}

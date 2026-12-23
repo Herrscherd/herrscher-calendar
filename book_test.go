@@ -191,7 +191,7 @@ func TestBookAfterAnUnknownOutcomeKeepsTheEventOnRetry(t *testing.T) {
 			reply(t, writer, `{"etag":"\"v1\"","id":"kept1","attendees":[]}`)
 		}
 	})
-	_, err := service.bookEvent(context.Background(), primaryCalendar, bookTitle, testWindow(t), nil, []string{"ana@example.com"})
+	_, err := writing(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("first run err = %v, want ErrOutcomeUnknown", err)
 	}
@@ -209,7 +209,7 @@ func TestBookHandlerMarksARefusalBeforeTheWriteAsUnsent(t *testing.T) {
 		reply(t, writer, `{"items":[]}`)
 	})
 	call := bookCallFor(t, "hidden@example.com")
-	_, err := bookCall(context.Background(), service, call)
+	_, err := writing(bookCall)(context.Background(), service, call)
 	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrCalendarHidden) {
 		t.Fatalf("err = %v, want ErrConnectorUnsent wrapping ErrCalendarHidden", err)
 	}
@@ -223,7 +223,7 @@ func TestBookHandlerDoesNotMarkAnUnknownOutcomeAsUnsent(t *testing.T) {
 		}
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar))
+	_, err := writing(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("err = %v, want ErrOutcomeUnknown", err)
 	}
@@ -241,7 +241,7 @@ func TestBookHandlerTakesItsCalendarFromThePath(t *testing.T) {
 		}
 		reply(t, writer, bookedJSON("booked1", testWindow(t).from, testWindow(t).to))
 	})
-	if _, err := bookCall(context.Background(), service, bookCallFor(t, primaryCalendar)); err != nil {
+	if _, err := writing(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar)); err != nil {
 		t.Fatalf("book refused: %v", err)
 	}
 	post := calls[len(calls)-1]
@@ -258,7 +258,7 @@ func TestBookAnUnknownOutcomeIsSignalledWithItsOwnMessage(t *testing.T) {
 		}
 		reply(t, writer, `{"items":[]}`)
 	})
-	_, err := messaged(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar))
+	_, err := messaged(writing(bookCall))(context.Background(), service, bookCallFor(t, primaryCalendar))
 	var keyed interface{ MessageKey() string }
 	if !errors.As(err, &keyed) || keyed.MessageKey() != keyOutcomeUnknown {
 		t.Fatalf("err = %v, want a message keyed %s", err, keyOutcomeUnknown)

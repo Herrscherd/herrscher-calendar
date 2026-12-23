@@ -120,6 +120,13 @@ func messaged(handler func(context.Context, *service, contracts.OperationCall) (
 	}
 }
 
+func writing(handler func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error)) func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		output, err := handler(ctx, account, call)
+		return output, writeFailure(err)
+	}
+}
+
 func synced(handler func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
 		return withMessage(handler(ctx, config, secrets))

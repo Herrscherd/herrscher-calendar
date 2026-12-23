@@ -40,6 +40,13 @@ func identityCases() []identityCase {
 			outcome: outcomeKept,
 		},
 		{
+			name: "le même événement, titre entouré d'espaces chez le service",
+			items: func(win window) []string {
+				return []string{strings.Replace(bookingItem("other1", win.from, win.to, ownedConfirmed), bookTitle, " "+bookTitle+" ", 1)}
+			},
+			outcome: outcomeKept,
+		},
+		{
 			name: "même titre et même début, fin différente",
 			items: func(win window) []string {
 				return []string{bookingItem("other1", win.from, win.from.Add(30*time.Minute), ownedConfirmed)}
@@ -157,5 +164,7 @@ func checkIdentityOutcome(t *testing.T, outcome string, kept bool, err error, po
 		if !errors.Is(err, ErrEventConflict) || posts != 0 {
 			t.Fatalf("err=%v posts=%d, want ErrEventConflict without a write", err, posts)
 		}
+	default:
+		t.Fatalf("unknown expected outcome %q", outcome)
 	}
 }

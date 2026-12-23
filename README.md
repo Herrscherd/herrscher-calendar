@@ -69,12 +69,15 @@ and a cancelled, transparent or non-overlapping one does not block it.
 
 ### Unknown outcome
 
-An outcome is unknown only when the write itself (the `POST` that creates the
-event or the `PATCH` that adds invitees) left the machine and the answer was
-lost or unusable: a transport error, a 5xx, or an answer that cannot be read or
-is too large after a 2xx. A 4xx is a certain refusal, and nothing was kept. An
-access token that is missing, a body that cannot be built, or a read that fails
-before the write is never an unknown outcome.
+`create`, `invite` and `book` share one rule. An outcome is unknown only when
+the write itself (the `POST` that creates the event or the `PATCH` that adds
+invitees) may have left the machine and the answer was lost or unusable: a
+transport error, a 5xx, or an answer that cannot be read or is too large after
+a 2xx. A 4xx is a certain refusal, and nothing was kept. An access token that is
+missing, a body that cannot be built, a read that fails before the write, or a
+connection that was never opened is a failure before anything left the machine,
+and the operation says so to the host. Running the same command again after an
+unknown outcome keeps what is already there and never doubles it.
 
 ### Where the operator's access rule lives
 

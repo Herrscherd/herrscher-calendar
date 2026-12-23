@@ -104,7 +104,7 @@ func connectorWith() *contracts.Connector {
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
-		}, messaged(createEventCall)).WithText(createText),
+		}, messaged(writing(createEventCall))).WithText(createText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationRemind, Help: "calendar.op.remind", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
@@ -141,7 +141,7 @@ func connectorWith() *contracts.Connector {
 				{Name: paramEvent, Help: "calendar.param.event", Role: contracts.ParamValue, Required: true},
 				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
 			},
-		}, messaged(inviteCall)),
+		}, messaged(writing(inviteCall))),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationBook, Help: "calendar.op.book", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
 			Params: []contracts.OperationParam{
@@ -149,7 +149,7 @@ func connectorWith() *contracts.Connector {
 				{Name: paramEmails, Help: "calendar.param.emails", Role: contracts.ParamValue, Required: true},
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
-		}, messaged(bookCall)),
+		}, messaged(writing(bookCall))),
 	).WithHooks(contracts.ConnectorHooks{
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,
@@ -351,10 +351,10 @@ func inviteCall(ctx context.Context, account *service, call contracts.OperationC
 func bookCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	win, err := readWindow(call)
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return contracts.OperationOutput{}, err
 	}
 	if call.OccupationsCapped {
-		return contracts.OperationOutput{}, unsent(ErrOccupationsCapped)
+		return contracts.OperationOutput{}, ErrOccupationsCapped
 	}
 	title, _ := call.Value(paramTitle)
 	raw, _ := call.Value(paramEmails)

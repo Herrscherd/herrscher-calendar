@@ -33,7 +33,7 @@ func bookAgainst(t *testing.T, answer func(writer http.ResponseWriter, request *
 		}
 		answer(writer, request)
 	})
-	_, err := bookCall(t.Context(), service, bookCallFor(t, primaryCalendar))
+	_, err := writing(bookCall)(t.Context(), service, bookCallFor(t, primaryCalendar))
 	return err
 }
 
@@ -104,9 +104,13 @@ func unreadableAnswerOnWrite(t *testing.T, writer http.ResponseWriter, request *
 
 func cutConnectionOnWrite(t *testing.T, writer http.ResponseWriter, request *http.Request) {
 	t.Helper()
-	if request.Method != http.MethodPost {
-		return
+	if request.Method == http.MethodPost {
+		cutConnection(t, writer)
 	}
+}
+
+func cutConnection(t *testing.T, writer http.ResponseWriter) {
+	t.Helper()
 	hijacker, ok := writer.(http.Hijacker)
 	if !ok {
 		t.Errorf("the test server cannot cut a connection")
@@ -149,7 +153,7 @@ func TestBookReadFailureBeforeTheWriteIsUnsent(t *testing.T) {
 		}
 		writer.WriteHeader(http.StatusInternalServerError)
 	})
-	_, err := bookCall(t.Context(), service, bookCallFor(t, primaryCalendar))
+	_, err := writing(bookCall)(t.Context(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, contracts.ErrConnectorUnsent) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
 	}
@@ -171,7 +175,7 @@ func TestBookReadFailureDuringResumeIsUnsent(t *testing.T) {
 			writer.WriteHeader(http.StatusInternalServerError)
 		}
 	})
-	_, err := bookCall(t.Context(), service, bookCallFor(t, primaryCalendar))
+	_, err := writing(bookCall)(t.Context(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, contracts.ErrConnectorUnsent) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
 	}

@@ -33,8 +33,8 @@ var (
 	ErrInviteeInvalid = errors.New("the invitees must be email addresses separated by commas, fifty at most")
 	// ErrEventUnversioned reports an event the service sent without the version a change needs, so nothing is written.
 	ErrEventUnversioned = errors.New("the calendar service sent the event without the version needed to change it")
-	// ErrOutcomeUnknown reports a write the calendar service may have kept before the answer was lost: booking again keeps the event.
-	ErrOutcomeUnknown = errors.New("the calendar service did not confirm the write: it may have been kept, book again to check")
+	// ErrOutcomeUnknown reports a write the calendar service may have kept before the answer was lost: running the same operation again keeps what is there.
+	ErrOutcomeUnknown = errors.New("the calendar service did not confirm the write: it may have been kept, run the same command again to check")
 )
 
 type attendee struct {
@@ -146,15 +146,10 @@ func (s *service) createEvent(ctx context.Context, calendar, title string, win w
 	return creation{Event: event}, nil
 }
 
-func (s *service) bookEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, emails []string) (booking, error) {
-	result, err := s.bookAttempt(ctx, calendar, title, win, occupations, emails)
-	if err != nil {
-		return booking{}, bookFailure(err)
+func writeFailure(err error) error {
+	if err == nil {
+		return nil
 	}
-	return result, nil
-}
-
-func bookFailure(err error) error {
 	var sent departure
 	if !errors.As(err, &sent) {
 		return unsent(err)
@@ -169,7 +164,7 @@ func unsent(err error) error {
 	return fmt.Errorf("%w: %w", contracts.ErrConnectorUnsent, err)
 }
 
-func (s *service) bookAttempt(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, emails []string) (booking, error) {
+func (s *service) bookEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, emails []string) (booking, error) {
 	addresses, err := parseInvitees(emails)
 	if err != nil {
 		return booking{}, err
@@ -227,7 +222,7 @@ func sameEvent(events []calendarEvent, title string, win window) (calendarEvent,
 }
 
 func isBooking(event calendarEvent, title string, win window) bool {
-	return event.Title == title &&
+	return strings.TrimSpace(event.Title) == title &&
 		event.Start.Equal(win.from) && event.End.Equal(win.to) &&
 		!event.AllDay &&
 		event.Status == statusConfirmed &&
