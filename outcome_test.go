@@ -103,6 +103,7 @@ func unreadableAnswerOnWrite(t *testing.T, writer http.ResponseWriter, request *
 }
 
 func cutConnectionOnWrite(t *testing.T, writer http.ResponseWriter, request *http.Request) {
+	t.Helper()
 	if request.Method != http.MethodPost {
 		return
 	}
