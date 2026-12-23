@@ -19,7 +19,7 @@ func bookedJSON(id string, start, end time.Time) string {
 		start.Format(time.RFC3339) + `"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"}}`
 }
 
-func bookCallFor(t *testing.T, calendar string, emails string) contracts.OperationCall {
+func bookCallFor(t *testing.T, calendar, emails string) contracts.OperationCall {
 	t.Helper()
 	path, err := contracts.ParseScopedPath(calendar)
 	if err != nil {
