@@ -90,6 +90,9 @@ type invitationView struct {
 	Recurring           bool            `json:"recurring"`
 	Response            string          `json:"response,omitempty"`
 	AttendeesIncomplete bool            `json:"attendees_incomplete,omitempty"`
+	SeriesOver          bool            `json:"series_over,omitempty"`
+	NextOccurrence      *time.Time      `json:"next_occurrence,omitempty"`
+	ConflictsUntil      *time.Time      `json:"conflicts_until,omitempty"`
 	Conflicts           []calendarEvent `json:"conflicts"`
 }
 
@@ -112,27 +115,16 @@ func parseUID(raw string) (string, error) {
 
 func (s *service) eventsByUID(ctx context.Context, calendar, uid string) ([]googleEvent, error) {
 	var all []googleEvent
-	token := ""
-	for range maxPages {
-		var page eventsPage
-		query := url.Values{
-			"iCalUID":       {uid},
-			"showDeleted":   {"true"},
-			paramMaxResults: {strconv.Itoa(pageSize)},
-		}
-		if token != "" {
-			query.Set("pageToken", token)
-		}
-		if err := s.get(ctx, calendarEventsPath(calendar), query, &page); err != nil {
-			return nil, err
-		}
-		all = append(all, page.Items...)
-		if page.NextPageToken == "" {
-			return all, nil
-		}
-		token = page.NextPageToken
+	query := url.Values{
+		"iCalUID":       {uid},
+		"showDeleted":   {"true"},
+		paramMaxResults: {strconv.Itoa(pageSize)},
 	}
-	return nil, ErrTooManyPages
+	err := s.collectPages(ctx, calendarEventsPath(calendar), query, func(items []googleEvent) bool {
+		all = append(all, items...)
+		return false
+	})
+	return all, err
 }
 
 func (s *service) findByUID(ctx context.Context, calendar, uid string) (googleEvent, error) {
@@ -215,7 +207,7 @@ func invitationRank(event googleEvent) (int, error) {
 	return 2, nil
 }
 
-func (s *service) invitation(ctx context.Context, uid string, zone *time.Location) (invitationView, error) {
+func (s *service) invitation(ctx context.Context, uid string, zone *time.Location, now time.Time) (invitationView, error) {
 	if _, err := parseUID(uid); err != nil {
 		return invitationView{}, err
 	}
@@ -229,7 +221,16 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 		return invitationView{}, err
 	}
 	var conflicts []calendarEvent
-	if !isCancelled(raw) {
+	var series seriesReading
+	switch {
+	case isCancelled(raw):
+	case isSeriesMaster(raw):
+		series, err = s.readSeries(ctx, found.calendar, raw, now, zone)
+		if err != nil {
+			return invitationView{}, err
+		}
+		conflicts = series.conflicts
+	default:
 		conflicts, err = s.conflictsWith(ctx, window{from: event.Start, to: event.End, zone: zone}, uid)
 		if err != nil {
 			return invitationView{}, err
@@ -256,6 +257,13 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 		view.Response = own.ResponseStatus
 	}
 	view.AttendeesIncomplete = raw.AttendeesOmitted && !invited
+	if isSeriesMaster(raw) && !isCancelled(raw) {
+		view.SeriesOver = !series.found
+		if series.found {
+			view.NextOccurrence = &series.next.Start
+			view.ConflictsUntil = &series.until
+		}
+	}
 	return view, nil
 }
 
@@ -289,6 +297,15 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	}
 	if answerErr := checkAnswerable(event, now); answerErr != nil {
 		return respondResult{}, answerErr
+	}
+	if len(event.Recurrence) > 0 {
+		_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, time.UTC)
+		if err != nil {
+			return respondResult{}, err
+		}
+		if !upcoming {
+			return respondResult{}, ErrEventPast
+		}
 	}
 	own, ownRaw, found, err := ownAttendee(event.Attendees)
 	if err != nil {
@@ -379,7 +396,7 @@ func invitationCall(ctx context.Context, account *service, call contracts.Operat
 		return contracts.OperationOutput{}, err
 	}
 	uid, _ := call.Value(paramUID)
-	result, err := account.invitation(ctx, uid, zone)
+	result, err := account.invitation(ctx, uid, zone, time.Now())
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

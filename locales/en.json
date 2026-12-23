@@ -122,5 +122,8 @@
   {"id": "calendar.error.attendees_incomplete", "description": "Error text of the calendar connector", "other": "Google Calendar lists only part of the invitees and does not show this account in it: nothing was sent, the event is left as it is."},
   {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "The invitee list is partial and does not show this account: the answer cannot be recorded here."},
   {"id": "calendar.error.uid_ambiguous", "description": "Error text of the calendar connector", "other": "Several events of one calendar carry this UID, so the invitation cannot be told apart: check the calendar in Google Calendar."},
-  {"id": "calendar.invitation.cancelled", "description": "Line of the invitation when the organizer cancelled the event", "other": "The organizer cancelled this event: there is nothing to answer."}
+  {"id": "calendar.invitation.cancelled", "description": "Line of the invitation when the organizer cancelled the event", "other": "The organizer cancelled this event: there is nothing to answer."},
+  {"id": "calendar.invitation.next_occurrence", "description": "Line of the invitation with the next occurrence of a recurring event", "other": "Next occurrence: {{.Start}}"},
+  {"id": "calendar.invitation.checked_until", "description": "Line of the invitation with the last instant up to which busy events are checked", "other": "Busy events are checked for the occurrences up to {{.Until}}."},
+  {"id": "calendar.invitation.series_over", "description": "Line of the invitation when a recurring event has no occurrence left", "other": "This series is over: no occurrence is left to answer."}
 ]

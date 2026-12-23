@@ -86,7 +86,7 @@ func patchesOf(calls []recordedCall) []recordedCall {
 
 func TestInvitationGivesTheEventItsAnswerAndTheBusyEventsThatOverlapIt(t *testing.T) {
 	service, _ := invitationCalendar(t, invitationJSON+","+busyDuringInvitation(t), noWrite(t))
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestInvitationGivesTheEventItsAnswerAndTheBusyEventsThatOverlapIt(t *testin
 
 func TestInvitationWithoutAnOverlapHasNoConflict(t *testing.T) {
 	service, _ := invitationCalendar(t, invitationJSON, noWrite(t))
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,10 +111,10 @@ func TestInvitationWithoutAnOverlapHasNoConflict(t *testing.T) {
 
 func TestInvitationRefusesAnUnknownOrMalformedUID(t *testing.T) {
 	service, _ := invitationCalendar(t, "", noWrite(t))
-	if _, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t)); !errors.Is(err, ErrInvitationNotFound) {
+	if _, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now()); !errors.Is(err, ErrInvitationNotFound) {
 		t.Fatalf("err = %v, want ErrInvitationNotFound", err)
 	}
-	if _, err := service.invitation(t.Context(), "uid 1", parisZone(t)); !errors.Is(err, ErrUIDInvalid) {
+	if _, err := service.invitation(t.Context(), "uid 1", parisZone(t), time.Now()); !errors.Is(err, ErrUIDInvalid) {
 		t.Fatalf("err = %v, want ErrUIDInvalid", err)
 	}
 }
@@ -246,20 +246,6 @@ func TestRespondRefusesTheCasesWhereThereIsNothingToAnswer(t *testing.T) {
 				t.Fatalf("calls = %+v, want no write", *calls)
 			}
 		})
-	}
-}
-
-func TestRespondToARecurringSeriesAnswersTheWholeSeriesEvenWhenItIsOver(t *testing.T) {
-	listing := strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","recurrence":["RRULE:FREQ=WEEKLY"],`, 1)
-	service, calls := invitationCalendar(t, listing, func(writer http.ResponseWriter, _ *http.Request) {
-		reply(t, writer, `{}`)
-	})
-	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Date(2100, 1, 1, 0, 0, 0, 0, parisZone(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.Recurring || !result.Changed || len(patchesOf(*calls)) != 1 {
-		t.Fatalf("result = %+v with %d patches, want the series answered once", result, len(patchesOf(*calls)))
 	}
 }
 

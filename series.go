@@ -1,0 +1,137 @@
+package calendar
+
+import (
+	"context"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"time"
+)
+
+const seriesLookahead = 30 * 24 * time.Hour
+
+type seriesReading struct {
+	next      calendarEvent
+	found     bool
+	until     time.Time
+	conflicts []calendarEvent
+}
+
+func instancesPath(calendar, eventID string) string {
+	return calendarEventsPath(calendar) + "/" + url.PathEscape(eventID) + "/instances"
+}
+
+func (s *service) collectPages(ctx context.Context, endpoint string, query url.Values, visit func([]googleEvent) bool) error {
+	token := ""
+	for range maxPages {
+		var page eventsPage
+		pageQuery := maps.Clone(query)
+		if token != "" {
+			pageQuery.Set("pageToken", token)
+		}
+		if err := s.get(ctx, endpoint, pageQuery, &page); err != nil {
+			return err
+		}
+		if visit(page.Items) || page.NextPageToken == "" {
+			return nil
+		}
+		token = page.NextPageToken
+	}
+	return ErrTooManyPages
+}
+
+func convertLive(calendar string, raws []googleEvent, zone *time.Location) ([]calendarEvent, error) {
+	live := []calendarEvent{}
+	for _, raw := range raws {
+		if isCancelled(raw) {
+			continue
+		}
+		event, err := convertEvent(rawEvent{Calendar: calendar, Event: raw}, zone)
+		if err != nil {
+			return nil, err
+		}
+		live = append(live, event)
+	}
+	return live, nil
+}
+
+func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
+	query := url.Values{
+		"timeMin":       {now.Format(time.RFC3339)},
+		paramMaxResults: {strconv.Itoa(pageSize)},
+	}
+	var raws []googleEvent
+	err := s.collectPages(ctx, instancesPath(calendar, eventID), query, func(items []googleEvent) bool {
+		raws = append(raws, items...)
+		return slices.ContainsFunc(items, func(raw googleEvent) bool {
+			return !isCancelled(raw)
+		})
+	})
+	if err != nil {
+		return calendarEvent{}, false, err
+	}
+	live, err := convertLive(calendar, raws, zone)
+	if err != nil {
+		return calendarEvent{}, false, err
+	}
+	for _, event := range live {
+		if event.End.After(now) {
+			return event, true, nil
+		}
+	}
+	return calendarEvent{}, false, nil
+}
+
+func (s *service) instancesBetween(ctx context.Context, calendar, eventID string, win window) ([]calendarEvent, error) {
+	query := url.Values{
+		"timeMin":       {win.from.Format(time.RFC3339)},
+		"timeMax":       {win.to.Format(time.RFC3339)},
+		paramMaxResults: {strconv.Itoa(pageSize)},
+	}
+	var raws []googleEvent
+	err := s.collectPages(ctx, instancesPath(calendar, eventID), query, func(items []googleEvent) bool {
+		raws = append(raws, items...)
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	return convertLive(calendar, raws, win.zone)
+}
+
+func (s *service) readSeries(ctx context.Context, calendar string, master googleEvent, now time.Time, zone *time.Location) (seriesReading, error) {
+	next, found, err := s.nextOccurrence(ctx, calendar, master.ID, now, zone)
+	if err != nil || !found {
+		return seriesReading{}, err
+	}
+	reading := seriesReading{next: next, found: true, until: next.Start.Add(seriesLookahead), conflicts: []calendarEvent{}}
+	win := window{from: now, to: reading.until, zone: zone}
+	occurrences, err := s.instancesBetween(ctx, calendar, master.ID, win)
+	if err != nil {
+		return seriesReading{}, err
+	}
+	busy, err := s.eventsOfExposed(ctx, win)
+	if err != nil {
+		return seriesReading{}, err
+	}
+	for index := range busy {
+		if busy[index].ICalUID == master.ICalUID {
+			continue
+		}
+		if overlapsAnyOccurrence(busy[index], occurrences) {
+			reading.conflicts = append(reading.conflicts, busy[index])
+		}
+	}
+	return reading, nil
+}
+
+func overlapsAnyOccurrence(event calendarEvent, occurrences []calendarEvent) bool {
+	for index := range occurrences {
+		occurrence := window{from: occurrences[index].Start, to: occurrences[index].End}
+		if overlapsBusy([]calendarEvent{event}, nil, occurrence) {
+			return true
+		}
+	}
+	return false
+}

@@ -31,8 +31,17 @@ func invitationText(view contracts.TextView) (string, error) {
 	if result.Recurring {
 		lines = append(lines, view.Text("calendar.invitation.series", nil))
 	}
+	if result.SeriesOver {
+		return strings.Join(append(lines, view.Text("calendar.invitation.series_over", nil)), "\n"), nil
+	}
+	if result.NextOccurrence != nil {
+		lines = append(lines, view.Text("calendar.invitation.next_occurrence", map[string]any{"Start": result.NextOccurrence.Format(time.RFC3339)}))
+	}
 	if result.AttendeesIncomplete {
 		lines = append(lines, view.Text("calendar.invitation.attendees_incomplete", nil))
+	}
+	if result.ConflictsUntil != nil {
+		lines = append(lines, view.Text("calendar.invitation.checked_until", map[string]any{"Until": result.ConflictsUntil.Format(time.RFC3339)}))
 	}
 	if len(result.Conflicts) == 0 {
 		return strings.Join(append(lines, view.Text("calendar.invitation.no_conflict", nil)), "\n"), nil

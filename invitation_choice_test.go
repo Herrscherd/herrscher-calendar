@@ -45,7 +45,7 @@ func TestTheSeriesMasterIsAnsweredNotAnException(t *testing.T) {
 func TestTheLiveCopyWinsOverACancelledOne(t *testing.T) {
 	cancelled := cancelledCopyOf(invitationJSON)
 	service, _ := invitationCalendar(t, cancelled+","+invitationJSON, noWrite(t))
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestTheLiveCopyWinsOverACancelledOne(t *testing.T) {
 
 func TestAnAllCancelledUIDShowsItsStatusAndRefusesTheAnswer(t *testing.T) {
 	service, _ := invitationCalendar(t, cancelledCopyOf(invitationJSON), noWrite(t))
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestAnAllCancelledUIDShowsItsStatusAndRefusesTheAnswer(t *testing.T) {
 func TestTwoLiveEventsWithoutAMasterAreAmbiguous(t *testing.T) {
 	second := variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev2"`)
 	service, _ := invitationCalendar(t, invitationJSON+","+second, noWrite(t))
-	_, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	_, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if !errors.Is(err, ErrUIDAmbiguous) {
 		t.Fatalf("invitation error = %v, want ErrUIDAmbiguous", err)
 	}
@@ -93,7 +93,7 @@ func TestTheInvitedCopyWinsAcrossTwoCalendars(t *testing.T) {
 		reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
 	})
 	service.exposed = []string{primaryCalendar, "shared@example.com"}
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestTheSameInvitationInAnotherCalendarIsNotAConflict(t *testing.T) {
 		reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
 	})
 	service.exposed = []string{primaryCalendar, "shared@example.com"}
-	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

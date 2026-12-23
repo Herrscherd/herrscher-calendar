@@ -122,5 +122,8 @@
   {"id": "calendar.error.attendees_incomplete", "description": "Error text of the calendar connector", "other": "Google Agenda ne renvoie qu'une partie des invités et n'affiche pas ce compte dedans : rien n'a été envoyé, l'événement reste tel quel."},
   {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "La liste des invités est partielle et n'affiche pas ce compte : la réponse ne peut pas être enregistrée ici."},
   {"id": "calendar.error.uid_ambiguous", "description": "Error text of the calendar connector", "other": "Plusieurs événements d'un même agenda portent cet UID : l'invitation ne peut pas être distinguée. Vérifiez l'agenda dans Google Agenda."},
-  {"id": "calendar.invitation.cancelled", "description": "Line of the invitation when the organizer cancelled the event", "other": "L'organisateur a annulé cet événement : il n'y a rien à répondre."}
+  {"id": "calendar.invitation.cancelled", "description": "Line of the invitation when the organizer cancelled the event", "other": "L'organisateur a annulé cet événement : il n'y a rien à répondre."},
+  {"id": "calendar.invitation.next_occurrence", "description": "Ligne de l'invitation avec la prochaine occurrence d'un événement récurrent", "other": "Prochaine occurrence : {{.Start}}"},
+  {"id": "calendar.invitation.checked_until", "description": "Ligne de l'invitation avec le dernier instant jusqu'auquel les événements occupés sont vérifiés", "other": "Les événements occupés sont vérifiés pour les occurrences jusqu'au {{.Until}}."},
+  {"id": "calendar.invitation.series_over", "description": "Ligne de l'invitation quand un événement récurrent n'a plus aucune occurrence", "other": "Cette série est terminée : il ne reste aucune occurrence à répondre."}
 ]
