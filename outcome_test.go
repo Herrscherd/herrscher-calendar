@@ -95,6 +95,7 @@ func unavailableOnWrite(_ *testing.T, writer http.ResponseWriter, request *http.
 }
 
 func unreadableAnswerOnWrite(t *testing.T, writer http.ResponseWriter, request *http.Request) {
+	t.Helper()
 	if request.Method == http.MethodPost {
 		writer.WriteHeader(http.StatusOK)
 		reply(t, writer, `{"id":`)
@@ -105,7 +106,12 @@ func cutConnectionOnWrite(t *testing.T, writer http.ResponseWriter, request *htt
 	if request.Method != http.MethodPost {
 		return
 	}
-	conn, _, err := writer.(http.Hijacker).Hijack()
+	hijacker, ok := writer.(http.Hijacker)
+	if !ok {
+		t.Errorf("the test server cannot cut a connection")
+		return
+	}
+	conn, _, err := hijacker.Hijack()
 	if err != nil {
 		t.Errorf("hijack: %v", err)
 		return

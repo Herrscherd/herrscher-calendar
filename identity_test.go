@@ -134,6 +134,7 @@ func TestTheSameEventRuleIsTheSameForCreateAndBook(t *testing.T) {
 }
 
 func runIdentityCase(t *testing.T, operation identityOperation, testCase identityCase) {
+	t.Helper()
 	var posts atomic.Int32
 	win := testWindow(t)
 	service := agendaServer(t, testCase.items(win), &posts)
@@ -142,6 +143,7 @@ func runIdentityCase(t *testing.T, operation identityOperation, testCase identit
 }
 
 func checkIdentityOutcome(t *testing.T, outcome string, kept bool, err error, posts int32) {
+	t.Helper()
 	switch outcome {
 	case outcomeKept:
 		if err != nil || !kept || posts != 0 {
