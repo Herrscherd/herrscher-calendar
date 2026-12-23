@@ -118,5 +118,7 @@
   {"id": "calendar.response.declined", "description": "Libellé de la réponse non", "other": "non"},
   {"id": "calendar.response.tentative", "description": "Libellé de la réponse peut-être", "other": "peut-être"},
   {"id": "calendar.response.needs_action", "description": "Libellé d'une invitation sans réponse", "other": "pas encore de réponse"},
-  {"id": "calendar.response.none", "description": "Libellé d'une invitation sans réponse", "other": "pas encore de réponse"}
+  {"id": "calendar.response.none", "description": "Libellé d'une invitation sans réponse", "other": "pas encore de réponse"},
+  {"id": "calendar.error.attendees_incomplete", "description": "Error text of the calendar connector", "other": "Google Agenda ne renvoie qu'une partie des invités et n'affiche pas ce compte dedans : rien n'a été envoyé, l'événement reste tel quel."},
+  {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "La liste des invités est partielle et n'affiche pas ce compte : la réponse ne peut pas être enregistrée ici."}
 ]

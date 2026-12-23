@@ -117,6 +117,7 @@ type googleEvent struct {
 	Start            googleTime        `json:"start"`
 	End              googleTime        `json:"end"`
 	Attendees        []json.RawMessage `json:"attendees,omitempty"`
+	AttendeesOmitted bool              `json:"attendeesOmitted,omitempty"`
 }
 
 type eventsPage struct {

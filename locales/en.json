@@ -118,5 +118,7 @@
   {"id": "calendar.response.declined", "description": "Label of the answer no", "other": "no"},
   {"id": "calendar.response.tentative", "description": "Label of the answer maybe", "other": "maybe"},
   {"id": "calendar.response.needs_action", "description": "Label of an invitation without answer", "other": "no answer yet"},
-  {"id": "calendar.response.none", "description": "Label of an invitation without answer", "other": "no answer yet"}
+  {"id": "calendar.response.none", "description": "Label of an invitation without answer", "other": "no answer yet"},
+  {"id": "calendar.error.attendees_incomplete", "description": "Error text of the calendar connector", "other": "Google Calendar lists only part of the invitees and does not show this account in it: nothing was sent, the event is left as it is."},
+  {"id": "calendar.invitation.attendees_incomplete", "description": "Line of the invitation when the invitee list is partial", "other": "The invitee list is partial and does not show this account: the answer cannot be recorded here."}
 ]

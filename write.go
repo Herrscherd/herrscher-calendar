@@ -55,7 +55,8 @@ type newEvent struct {
 }
 
 type attendeesPatch struct {
-	Attendees []json.RawMessage `json:"attendees"`
+	AttendeesOmitted bool              `json:"attendeesOmitted,omitempty"`
+	Attendees        []json.RawMessage `json:"attendees"`
 }
 
 type creation struct {
@@ -254,6 +255,9 @@ func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, ad
 	}
 	if current.Etag == "" {
 		return invitation{}, ErrEventUnversioned
+	}
+	if current.AttendeesOmitted {
+		return invitation{}, ErrAttendeesIncomplete
 	}
 	merge, err := addAttendees(current.Attendees, addresses)
 	if err != nil {

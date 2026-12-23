@@ -138,13 +138,49 @@ func TestRespondChangesOnlyTheAccountsOwnAnswerWithItsEtag(t *testing.T) {
 	if !strings.HasSuffix(patch.path, "/events/ev1") || !strings.Contains(patch.query, "sendUpdates=all") {
 		t.Fatalf("patch = %+v, want the event with sendUpdates=all", patch)
 	}
-	for _, want := range []string{
-		`{"email":"ana@example.com","responseStatus":"accepted"}`,
-		`{"email":"me@example.com","responseStatus":"accepted","self":true}`,
-	} {
-		if !strings.Contains(patch.body, want) {
-			t.Fatalf("body = %s, want it to hold %s", patch.body, want)
+	if want := `{"attendeesOmitted":true,"attendees":[{"email":"me@example.com","responseStatus":"accepted","self":true}]}`; patch.body != want {
+		t.Fatalf("body = %s, want only the account's own entry: %s", patch.body, want)
+	}
+}
+
+func TestRespondWithATruncatedListSendsOnlyTheAccountsEntry(t *testing.T) {
+	listing := strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1)
+	listing = strings.Replace(listing, `{"email":"ana@example.com","responseStatus":"accepted"},`, "", 1)
+	service, calls := invitationCalendar(t, listing, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{}`)
+	})
+	if _, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, paris(t, 27, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	patches := patchesOf(*calls)
+	if len(patches) != 1 || patches[0].body != `{"attendeesOmitted":true,"attendees":[{"email":"me@example.com","responseStatus":"accepted","self":true}]}` {
+		t.Fatalf("patches = %+v, want one patch holding only the account", patches)
+	}
+}
+
+func TestRespondRefusesATruncatedListThatDoesNotShowTheAccount(t *testing.T) {
+	listing := strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1)
+	listing = strings.Replace(listing, `,{"email":"me@example.com","responseStatus":"needsAction","self":true}`, "", 1)
+	service, calls := invitationCalendar(t, listing, noWrite(t))
+	_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, paris(t, 27, 0, 0))
+	if !errors.Is(err, ErrAttendeesIncomplete) || len(patchesOf(*calls)) != 0 {
+		t.Fatalf("err = %v with %d patches, want ErrAttendeesIncomplete and no write", err, len(patchesOf(*calls)))
+	}
+}
+
+func TestInviteRefusesATruncatedListBeforeAnyWrite(t *testing.T) {
+	event := strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1)
+	var calls []recordedCall
+	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			reply(t, writer, event)
+			return
 		}
+		t.Errorf("%s reached the service, want no write", request.Method)
+	})
+	_, err := service.inviteAttendees(t.Context(), primaryCalendar, "ev1", []string{"ana@example.com"})
+	if !errors.Is(err, ErrAttendeesIncomplete) || len(patchesOf(calls)) != 0 {
+		t.Fatalf("err = %v with calls %+v, want ErrAttendeesIncomplete before any write", err, calls)
 	}
 }
 

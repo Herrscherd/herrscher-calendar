@@ -25,6 +25,9 @@ func invitationText(view contracts.TextView) (string, error) {
 	if result.Recurring {
 		lines = append(lines, view.Text("calendar.invitation.series", nil))
 	}
+	if result.AttendeesIncomplete {
+		lines = append(lines, view.Text("calendar.invitation.attendees_incomplete", nil))
+	}
 	if len(result.Conflicts) == 0 {
 		return strings.Join(append(lines, view.Text("calendar.invitation.no_conflict", nil)), "\n"), nil
 	}

@@ -37,6 +37,8 @@ var (
 	ErrEventPast = errors.New("the event is already over")
 	// ErrOrganizerSelf reports an event the account organizes, which has no answer to give.
 	ErrOrganizerSelf = errors.New("the account organizes that event: it has no answer to give")
+	// ErrAttendeesIncomplete reports an event whose invitee list is partial and does not show the account.
+	ErrAttendeesIncomplete = errors.New("the invitee list is incomplete: the calendar service does not show the account in it")
 )
 
 type rsvp int
@@ -73,17 +75,18 @@ type googleAttendee struct {
 }
 
 type invitationView struct {
-	Calendar  string          `json:"calendar"`
-	Event     string          `json:"event"`
-	UID       string          `json:"uid"`
-	Title     string          `json:"title"`
-	Organizer string          `json:"organizer"`
-	Start     time.Time       `json:"start"`
-	End       time.Time       `json:"end"`
-	Location  string          `json:"location,omitempty"`
-	Recurring bool            `json:"recurring"`
-	Response  string          `json:"response,omitempty"`
-	Conflicts []calendarEvent `json:"conflicts"`
+	Calendar            string          `json:"calendar"`
+	Event               string          `json:"event"`
+	UID                 string          `json:"uid"`
+	Title               string          `json:"title"`
+	Organizer           string          `json:"organizer"`
+	Start               time.Time       `json:"start"`
+	End                 time.Time       `json:"end"`
+	Location            string          `json:"location,omitempty"`
+	Recurring           bool            `json:"recurring"`
+	Response            string          `json:"response,omitempty"`
+	AttendeesIncomplete bool            `json:"attendees_incomplete,omitempty"`
+	Conflicts           []calendarEvent `json:"conflicts"`
 }
 
 type respondResult struct {
@@ -149,7 +152,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 	if err != nil {
 		return invitationView{}, err
 	}
-	own, found, err := ownAttendee(raw.Attendees)
+	own, _, found, err := ownAttendee(raw.Attendees)
 	if err != nil {
 		return invitationView{}, err
 	}
@@ -168,6 +171,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 	if found {
 		view.Response = own.ResponseStatus
 	}
+	view.AttendeesIncomplete = raw.AttendeesOmitted && !found
 	return view, nil
 }
 
@@ -202,11 +206,14 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if answerErr := checkAnswerable(event, now); answerErr != nil {
 		return respondResult{}, answerErr
 	}
-	own, found, err := ownAttendee(event.Attendees)
+	own, ownRaw, found, err := ownAttendee(event.Attendees)
 	if err != nil {
 		return respondResult{}, err
 	}
 	if !found {
+		if event.AttendeesOmitted {
+			return respondResult{}, ErrAttendeesIncomplete
+		}
 		return respondResult{}, ErrNotParticipant
 	}
 	target := answer.responseStatus()
@@ -217,14 +224,15 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if event.Etag == "" {
 		return respondResult{}, ErrEventUnversioned
 	}
-	attendees, err := answeredAttendees(event.Attendees, target)
+	answered, err := withResponseStatus(ownRaw, target)
 	if err != nil {
 		return respondResult{}, err
 	}
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(event.ID)
 	query := url.Values{paramSendUpdates: {sendUpdatesAll}}
+	patch := attendeesPatch{AttendeesOmitted: true, Attendees: []json.RawMessage{answered}}
 	var written googleEvent
-	if err := s.call(ctx, http.MethodPatch, endpoint, query, event.Etag, attendeesPatch{Attendees: attendees}, &written); err != nil {
+	if err := s.call(ctx, http.MethodPatch, endpoint, query, event.Etag, patch, &written); err != nil {
 		return respondResult{}, err
 	}
 	result.Changed = true
@@ -251,37 +259,17 @@ func checkAnswerable(event googleEvent, now time.Time) error {
 	return nil
 }
 
-func ownAttendee(raws []json.RawMessage) (googleAttendee, bool, error) {
+func ownAttendee(raws []json.RawMessage) (googleAttendee, json.RawMessage, bool, error) {
 	for _, raw := range raws {
 		var attendee googleAttendee
 		if err := json.Unmarshal(raw, &attendee); err != nil {
-			return googleAttendee{}, false, ErrResponseInvalid
+			return googleAttendee{}, nil, false, ErrResponseInvalid
 		}
 		if attendee.Self {
-			return attendee, true, nil
+			return attendee, raw, true, nil
 		}
 	}
-	return googleAttendee{}, false, nil
-}
-
-func answeredAttendees(raws []json.RawMessage, responseStatus string) ([]json.RawMessage, error) {
-	answered := make([]json.RawMessage, 0, len(raws))
-	for _, raw := range raws {
-		var attendee googleAttendee
-		if err := json.Unmarshal(raw, &attendee); err != nil {
-			return nil, ErrResponseInvalid
-		}
-		if !attendee.Self {
-			answered = append(answered, raw)
-			continue
-		}
-		rewritten, err := withResponseStatus(raw, responseStatus)
-		if err != nil {
-			return nil, err
-		}
-		answered = append(answered, rewritten)
-	}
-	return answered, nil
+	return googleAttendee{}, nil, false, nil
 }
 
 func withResponseStatus(raw json.RawMessage, responseStatus string) (json.RawMessage, error) {
