@@ -177,12 +177,12 @@ func (s *service) conflictsWith(ctx context.Context, win window, eventID string)
 		return nil, err
 	}
 	conflicts := []calendarEvent{}
-	for i := range events {
-		if events[i].ID == eventID || events[i].RecurringEventID == eventID {
+	for index := range events {
+		if events[index].ID == eventID || events[index].RecurringEventID == eventID {
 			continue
 		}
-		if overlapsBusy([]calendarEvent{events[i]}, nil, win) {
-			conflicts = append(conflicts, events[i])
+		if overlapsBusy([]calendarEvent{events[index]}, nil, win) {
+			conflicts = append(conflicts, events[index])
 		}
 	}
 	return conflicts, nil
@@ -199,8 +199,8 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if err != nil {
 		return respondResult{}, err
 	}
-	if err = checkAnswerable(event, now); err != nil {
-		return respondResult{}, err
+	if answerErr := checkAnswerable(event, now); answerErr != nil {
+		return respondResult{}, answerErr
 	}
 	own, found, err := ownAttendee(event.Attendees)
 	if err != nil {
