@@ -11,7 +11,7 @@ import (
 )
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
-	connector := connectorWith()
+	connector := connectorWith(googleBase)
 	connectortest.CheckConnectorDeclarations(t, connector)
 	if err := contracts.ValidateFamily(connector.Family(), []string{"session", "agent"}, nil); err != nil {
 		t.Fatalf("ValidateFamily = %v", err)
@@ -20,7 +20,7 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 
 func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
 	specs := make(map[string]contracts.OperationSpec)
-	for _, spec := range connectorWith().Operations() {
+	for _, spec := range connectorWith(googleBase).Operations() {
 		specs[spec.Name] = spec
 	}
 	for _, name := range []string{operationEvents, operationFree} {
@@ -48,7 +48,7 @@ func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
 
 func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T) {
 	effects := make(map[string]contracts.Effect)
-	for _, spec := range connectorWith().Operations() {
+	for _, spec := range connectorWith(googleBase).Operations() {
 		effects[spec.Name] = spec.Effect
 	}
 	want := map[string]contracts.Effect{
@@ -75,7 +75,7 @@ func TestTheConnectorReadsFreelyAndWritesOnlyWhatTheOperatorAllows(t *testing.T)
 }
 
 func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
-	kinds := connectorWith().Kinds()
+	kinds := connectorWith(googleBase).Kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGoogle {
 		t.Fatalf("kinds = %+v, want the single kind google", kinds)
 	}
@@ -98,7 +98,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
 }
 
 func TestTheClientIDIsARequiredSettingTheOperatorFills(t *testing.T) {
-	settings := connectorWith().Kinds()[0].Settings
+	settings := connectorWith(googleBase).Kinds()[0].Settings
 	client := findSetting(t, settings, settingClientID)
 	if !client.Required {
 		t.Errorf("setting %s is not required: adding an instance without a client ID must be refused", settingClientID)
@@ -161,7 +161,7 @@ func catalogKeys(t *testing.T, file string) []string {
 }
 
 func referencedKeys() []string {
-	connector := connectorWith()
+	connector := connectorWith(googleBase)
 	keys := []string{connector.Kinds()[0].Help}
 	for _, setting := range connector.Kinds()[0].Settings {
 		keys = append(keys, setting.Help)
@@ -199,7 +199,7 @@ func (k keptSecrets) Replace(_ context.Context, key string, secret contracts.Con
 }
 
 func TestTheCalendarOfCreateAndInviteIsAScopedPath(t *testing.T) {
-	for _, spec := range connectorWith().Operations() {
+	for _, spec := range connectorWith(googleBase).Operations() {
 		if spec.Name != operationCreate && spec.Name != operationInvite && spec.Name != operationBook {
 			continue
 		}
@@ -220,7 +220,7 @@ func paramNamed(params []contracts.OperationParam, name string) (contracts.Opera
 }
 
 func TestBookIsReservedToTheOperatorAndPassesTheContractValidation(t *testing.T) {
-	connector := connectorWith()
+	connector := connectorWith(googleBase)
 	if err := connector.Validate(); err != nil {
 		t.Fatalf("Validate = %v", err)
 	}

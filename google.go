@@ -183,7 +183,9 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 		return departed(method, ErrServiceUnreachable, true)
 	}
 	defer func() {
-		err = errors.Join(err, response.Body.Close())
+		if closeErr := response.Body.Close(); closeErr != nil {
+			err = errors.Join(err, departed(method, closeErr, true))
+		}
 	}()
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:

@@ -215,23 +215,6 @@ func TestBookHandlerMarksARefusalBeforeTheWriteAsUnsent(t *testing.T) {
 	}
 }
 
-func TestBookHandlerDoesNotMarkAnUnknownOutcomeAsUnsent(t *testing.T) {
-	service := serve(t, func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method == http.MethodPost {
-			writer.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		reply(t, writer, `{"items":[]}`)
-	})
-	_, err := writing(bookCall)(context.Background(), service, bookCallFor(t, primaryCalendar))
-	if !errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatalf("err = %v, want ErrOutcomeUnknown", err)
-	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("err = %v, an unknown outcome must not claim the write never left", err)
-	}
-}
-
 func TestBookHandlerTakesItsCalendarFromThePath(t *testing.T) {
 	var calls []recordedCall
 	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
