@@ -133,3 +133,15 @@ func TestTheLocationAndOrganizerOfAnInvitationAreCleaned(t *testing.T) {
 		t.Fatalf("location = %q, organizer = %q, want control characters removed", view.Location, view.Organizer)
 	}
 }
+
+func TestADeclinedEventIsNotBusyForTheInvitation(t *testing.T) {
+	declined := `{"id":"busy3","status":"confirmed","summary":"Refus","start":{"dateTime":"2099-03-28T10:30:00+01:00"},"end":{"dateTime":"2099-03-28T11:30:00+01:00"},"attendees":[{"email":"me@example.com","responseStatus":"declined","self":true}]}`
+	service, _ := invitationCalendar(t, invitationJSON+","+declined, noWrite(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Conflicts) != 0 {
+		t.Fatalf("conflicts = %+v, want none: the account declined busy3", view.Conflicts)
+	}
+}

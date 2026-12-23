@@ -66,7 +66,7 @@ func (answer rsvp) responseStatus() string {
 	case rsvpYes:
 		return "accepted"
 	case rsvpNo:
-		return "declined"
+		return responseDeclined
 	}
 	return ""
 }

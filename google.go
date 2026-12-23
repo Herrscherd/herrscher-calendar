@@ -28,6 +28,7 @@ const (
 	allDayLayout            = "2006-01-02"
 	statusConfirmed         = "confirmed"
 	statusCancelled         = "cancelled"
+	responseDeclined        = "declined"
 	transparencyTransparent = "transparent"
 	maxTextRunes            = 200
 )
@@ -140,6 +141,7 @@ type calendarEvent struct {
 	ICalUID          string    `json:"-"`
 	RecurringEventID string    `json:"-"`
 	OrganizedBySelf  bool      `json:"-"`
+	Declined         bool      `json:"-"`
 	Start            time.Time `json:"start"`
 	End              time.Time `json:"end"`
 	AllDay           bool      `json:"all_day"`
@@ -346,6 +348,10 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 	if err != nil {
 		return calendarEvent{}, err
 	}
+	own, _, _, err := ownAttendee(raw.Event.Attendees)
+	if err != nil {
+		return calendarEvent{}, err
+	}
 	return calendarEvent{
 		Calendar:         raw.Calendar,
 		ID:               raw.Event.ID,
@@ -355,6 +361,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 		ICalUID:          raw.Event.ICalUID,
 		RecurringEventID: raw.Event.RecurringEventID,
 		OrganizedBySelf:  raw.Event.Organizer.Self,
+		Declined:         own.ResponseStatus == responseDeclined,
 		Start:            start.In(zone),
 		End:              end.In(zone),
 		AllDay:           allDay,

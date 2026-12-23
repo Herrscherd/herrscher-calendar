@@ -74,7 +74,7 @@ func responseLabel(view contracts.TextView, status string) string {
 	switch status {
 	case "accepted":
 		key = "calendar.response.accepted"
-	case "declined":
+	case responseDeclined:
 		key = "calendar.response.declined"
 	case "tentative":
 		key = "calendar.response.tentative"
