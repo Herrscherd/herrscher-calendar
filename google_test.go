@@ -239,7 +239,7 @@ func TestPrimaryIsSeenThroughTheWordPrimary(t *testing.T) {
 }
 
 func TestTheTitleIsCleanedAndCapped(t *testing.T) {
-	if got := cleanText("a\x00b\tc"); got != "abc" {
+	if got := cleanText("a\x00b\tc\u2028\u2029"); got != "abc" {
 		t.Fatalf("cleanText = %q, want abc", got)
 	}
 	long := strings.Repeat("é", maxTextRunes+10)

@@ -21,7 +21,8 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   window. The scheduled runs of the host take one minute each in the busy
   times. When the host lists too many of them to tell which times are free, the
   call is refused with `ErrOccupationsCapped` instead of giving a free window
-  that may be taken.
+  that may be taken. An event the account declined takes no time here, nor in
+  `create`, `book` and the conflicts of `invitation`; `events` still lists it.
 - `create` writes an event in one exposed calendar. It is an effect write and
   proposable: an agent may propose a call, and the operator keeps or ignores
   it. The event never has invitees: the call sends no invitation, and the
@@ -68,14 +69,16 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   series master wins over its exceptions; a live copy wins over a cancelled one;
   across exposed calendars, the copy where the account is an invitee wins. If
   the rules cannot tell the events apart (several live events of one calendar,
-  without a series master), the call is refused (`ErrUIDAmbiguous`). When every
+  without a series master, and no other exposed calendar where the account is an
+  invitee), the call is refused (`ErrUIDAmbiguous`). When every
   copy is cancelled, the answer shows the cancelled status and no conflict.
   For a recurring series, the answer gives the next occurrence and the instant up
   to which busy events are checked: 30 days after that occurrence. The conflicts
   are the busy events of the exposed calendars that overlap any occurrence in
   that window. A series with no occurrence left is shown as over, with no
   conflict (`series_over`).
-- `respond` answers yes or no to an invitation by its UID. It is an effect
+- `respond` answers yes or no to an invitation by its UID, in the one exposed
+  calendar the call names: `invitation` gives that calendar. It is an effect
   admin, reserved to the operator and not proposable, so no agent can reach it.
   It changes only the `responseStatus` of the account's own attendee entry. The
   write sends only that entry, with `attendeesOmitted` set to true, so Google
@@ -91,7 +94,8 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   `ErrEventPast`, `ErrNotParticipant`). A list of invitees that the service
   truncates and that does not show the account is refused
   (`ErrAttendeesIncomplete`). A recurring series is answered as a whole, and is
-  refused as over (`ErrEventPast`) when no occurrence is left to come. A single
+  refused as over (`ErrEventPast`) when no occurrence is left to come. An all-day
+  event or occurrence is over only once its day has ended everywhere. A single
   occurrence is answered alone. The write follows the shared unknown-outcome rule
   below: a relaunch after an unknown outcome finds the answer already given and
   writes nothing.
@@ -173,7 +177,9 @@ The OAuth flow asks for two scopes, `calendar.calendarlist.readonly`, which only
 lists the calendars, and `calendar.events`, which reads the events and writes
 them. The full `calendar` scope is never asked. The access token travels only
 in the `Authorization` header. Redirects are refused and each answer is read up to
-4 MiB. Titles are cleaned of control characters and capped at 200 characters.
+4 MiB. Titles, locations and
+organizers are cleaned of control characters and line separators, and capped at
+200 characters.
 The OAuth client ID is a required setting of the instance, never a value built
 into the connector.
 

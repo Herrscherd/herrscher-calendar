@@ -392,7 +392,7 @@ func eventInstant(moment googleTime, zone *time.Location) (time.Time, bool, erro
 func cleanText(raw string) string {
 	kept := make([]rune, 0, maxTextRunes)
 	for _, char := range raw {
-		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) {
+		if unicode.IsControl(char) || unicode.In(char, unicode.Cf, unicode.Zl, unicode.Zp) {
 			continue
 		}
 		if len(kept) == maxTextRunes {
