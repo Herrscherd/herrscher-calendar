@@ -240,7 +240,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 	if err != nil {
 		return invitationView{}, err
 	}
-	var conflicts []calendarEvent
+	conflicts := []calendarEvent{}
 	var series seriesReading
 	switch {
 	case isCancelled(raw):
@@ -364,11 +364,11 @@ func checkAnswerable(event googleEvent, now time.Time) error {
 	if len(event.Recurrence) > 0 {
 		return nil
 	}
-	end, _, err := eventInstant(event.End, westernmostZone())
+	over, err := isOver(event, now, westernmostZone())
 	if err != nil {
 		return err
 	}
-	if !end.After(now) {
+	if over {
 		return ErrEventPast
 	}
 	return nil
@@ -378,7 +378,7 @@ func (s *service) checkUpcoming(ctx context.Context, calendar string, event goog
 	if len(event.Recurrence) == 0 {
 		return nil
 	}
-	_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, westernmostZone())
+	_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, westernmostZone(), time.UTC)
 	if err != nil {
 		return err
 	}

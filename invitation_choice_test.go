@@ -61,8 +61,8 @@ func TestAnAllCancelledUIDShowsItsStatusAndRefusesTheAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Status != "cancelled" || len(view.Conflicts) != 0 {
-		t.Fatalf("view = %+v, want the cancelled status and no conflicts", view)
+	if view.Status != "cancelled" || view.Conflicts == nil || len(view.Conflicts) != 0 {
+		t.Fatalf("view = %+v, want the cancelled status and an empty list of conflicts", view)
 	}
 	_, err = service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Now())
 	if !errors.Is(err, ErrEventCancelled) {
@@ -208,7 +208,7 @@ func TestTheChosenEventDoesNotDependOnTheOrderOfTheCopies(t *testing.T) {
 	}
 }
 
-func TestAnAmbiguousCalendarHidesOnlyACopyWithoutTheAccount(t *testing.T) {
+func TestACopyThatInvitesTheAccountWinsOverAnAmbiguousCalendar(t *testing.T) {
 	twins := invitationJSON + "," + variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev2"`)
 	invited := variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev3"`)
 	cases := map[string]struct {

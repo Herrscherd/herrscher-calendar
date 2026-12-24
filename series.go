@@ -60,7 +60,7 @@ func convertLive(calendar string, raws []googleEvent, zone *time.Location) ([]ca
 	return live, nil
 }
 
-func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
+func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, now time.Time, dayEnd, zone *time.Location) (calendarEvent, bool, error) {
 	query := url.Values{
 		paramTimeMin:    {now.Add(-dayEndSpread).Format(time.RFC3339)},
 		paramMaxResults: {strconv.Itoa(pageSize)},
@@ -69,7 +69,7 @@ func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, 
 	var found bool
 	var convertErr error
 	err := s.collectPages(ctx, instancesPath(calendar, eventID), query, func(items []googleEvent) bool {
-		next, found, convertErr = firstUnfinished(calendar, items, now, zone)
+		next, found, convertErr = firstUnfinished(calendar, items, now, dayEnd, zone)
 		return found || convertErr != nil
 	})
 	if failure := errors.Join(err, convertErr); failure != nil {
@@ -78,17 +78,37 @@ func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, 
 	return next, found, nil
 }
 
-func firstUnfinished(calendar string, raws []googleEvent, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
-	live, err := convertLive(calendar, raws, zone)
-	if err != nil {
-		return calendarEvent{}, false, err
-	}
-	for index := range live {
-		if live[index].End.After(now) {
-			return live[index], true, nil
+func firstUnfinished(calendar string, raws []googleEvent, now time.Time, dayEnd, zone *time.Location) (calendarEvent, bool, error) {
+	for index := range raws {
+		if isCancelled(raws[index]) {
+			continue
+		}
+		over, err := isOver(raws[index], now, dayEnd)
+		if err != nil {
+			return calendarEvent{}, false, err
+		}
+		if !over {
+			event, err := convertEvent(rawEvent{Calendar: calendar, Event: raws[index]}, zone)
+			return event, err == nil, err
 		}
 	}
 	return calendarEvent{}, false, nil
+}
+
+func isOver(event googleEvent, now time.Time, dayEnd *time.Location) (bool, error) {
+	end, _, err := eventInstant(event.End, dayEnd)
+	if err != nil {
+		return false, err
+	}
+	return !end.After(now), nil
+}
+
+func (s *service) shownOccurrence(ctx context.Context, calendar, eventID string, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
+	next, found, err := s.nextOccurrence(ctx, calendar, eventID, now, zone, zone)
+	if err != nil || found {
+		return next, found, err
+	}
+	return s.nextOccurrence(ctx, calendar, eventID, now, westernmostZone(), zone)
 }
 
 func (s *service) instancesBetween(ctx context.Context, calendar, eventID string, win window) ([]calendarEvent, error) {
@@ -109,9 +129,9 @@ func (s *service) instancesBetween(ctx context.Context, calendar, eventID string
 }
 
 func (s *service) readSeries(ctx context.Context, calendar string, master googleEvent, now time.Time, zone *time.Location) (seriesReading, error) {
-	next, found, err := s.nextOccurrence(ctx, calendar, master.ID, now, zone)
+	next, found, err := s.shownOccurrence(ctx, calendar, master.ID, now, zone)
 	if err != nil || !found {
-		return seriesReading{}, err
+		return seriesReading{conflicts: []calendarEvent{}}, err
 	}
 	reading := seriesReading{next: next, found: true, until: next.Start.Add(seriesLookahead), conflicts: []calendarEvent{}}
 	win := window{from: now, to: reading.until, zone: zone}

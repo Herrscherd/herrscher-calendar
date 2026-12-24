@@ -147,18 +147,27 @@ func allDaySeriesCalendar(t *testing.T, days ...int) *service {
 	})
 }
 
-func TestAnAllDaySeriesIsAnswerableUntilItsLastDayIsOverEverywhere(t *testing.T) {
+func TestAnAllDaySeriesIsShownAndAnsweredUntilItsLastDayIsOverEverywhere(t *testing.T) {
 	cases := map[string]struct {
 		now     time.Time
+		over    bool
 		wantErr error
 	}{
 		"the day goes on in the west": {now: time.Date(2099, time.March, 29, 11, 59, 0, 0, time.UTC)},
-		"the day is over everywhere":  {now: time.Date(2099, time.March, 29, 12, 0, 0, 0, time.UTC), wantErr: ErrEventPast},
+		"the day is over everywhere":  {now: time.Date(2099, time.March, 29, 12, 0, 0, 0, time.UTC), over: true, wantErr: ErrEventPast},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
 			service := allDaySeriesCalendar(t, 28)
-			_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, test.now)
+			view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), test.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lastDay := time.Date(2099, time.March, 28, 0, 0, 0, 0, parisZone(t))
+			if view.SeriesOver != test.over || (!test.over && (view.NextOccurrence == nil || !view.NextOccurrence.Equal(lastDay))) {
+				t.Fatalf("view = %+v, want over = %v and the last day in the zone asked for", view, test.over)
+			}
+			_, err = service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, test.now)
 			if !errors.Is(err, test.wantErr) {
 				t.Fatalf("respond error = %v, want %v", err, test.wantErr)
 			}
