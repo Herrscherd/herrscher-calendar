@@ -78,6 +78,20 @@ func TestTheSeriesShowsItsNextOccurrenceAndTheLimitOfItsCheck(t *testing.T) {
 	}
 }
 
+func TestACancelledOccurrenceIsNeverTheNextOne(t *testing.T) {
+	zone := parisZone(t)
+	cancelled := variantOf(occurrenceOn(t, "i1", time.March, 28), `"status":"confirmed"`, `"status":"cancelled"`)
+	service, _ := seriesCalendar(t, seriesFixture(), cancelled+","+occurrenceOn(t, "i2", time.April, 4), noWrite(t))
+	view, err := service.invitation(t.Context(), "uid1@example.com", zone, time.Date(2099, 3, 1, 0, 0, 0, 0, zone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2099, time.April, 4, 10, 0, 0, 0, zone)
+	if view.NextOccurrence == nil || !view.NextOccurrence.Equal(want) {
+		t.Fatalf("view = %+v, want the occurrence of %v", view, want)
+	}
+}
+
 func TestASeriesConflictsOnAnyOfItsOccurrencesAndNotOutsideThem(t *testing.T) {
 	zone := parisZone(t)
 	busy := eventJSON("busy1", time.Date(2099, time.April, 11, 10, 30, 0, 0, zone), time.Date(2099, time.April, 11, 11, 30, 0, 0, zone))
