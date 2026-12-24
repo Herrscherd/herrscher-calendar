@@ -97,7 +97,7 @@ func createText(view contracts.TextView) (string, error) {
 	if result.Kept {
 		key = "calendar.create.kept"
 	}
-	return view.Text(key, map[string]any{placeholderTitle: result.Event.Title, "Start": result.Event.Start.Format(time.RFC3339)}), nil
+	return view.Text(key, map[string]any{placeholderTitle: result.Event.Title, placeholderStart: result.Event.Start.Format(time.RFC3339)}), nil
 }
 
 func freeText(view contracts.TextView) (string, error) {

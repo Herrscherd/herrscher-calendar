@@ -29,6 +29,7 @@ const (
 	remindEvery        = time.Minute
 	placeholderTitle   = "Title"
 	placeholderAt      = "At"
+	placeholderStart   = "Start"
 )
 
 var (

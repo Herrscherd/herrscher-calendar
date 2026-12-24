@@ -23,6 +23,8 @@ const (
 	maxResponseBytes        = 4 << 20
 	pageSize                = 250
 	paramMaxResults         = "maxResults"
+	paramTimeMin            = "timeMin"
+	paramTimeMax            = "timeMax"
 	maxPages                = 20
 	requestTimeout          = 20 * time.Second
 	allDayLayout            = "2006-01-02"
@@ -296,8 +298,8 @@ func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([
 	for range maxPages {
 		var page eventsPage
 		query := url.Values{
-			"timeMin":       {win.from.Format(time.RFC3339)},
-			"timeMax":       {win.to.Format(time.RFC3339)},
+			paramTimeMin:    {win.from.Format(time.RFC3339)},
+			paramTimeMax:    {win.to.Format(time.RFC3339)},
 			"singleEvents":  {"true"},
 			"orderBy":       {"startTime"},
 			paramMaxResults: {strconv.Itoa(pageSize)},

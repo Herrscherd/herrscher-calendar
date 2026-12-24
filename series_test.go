@@ -8,12 +8,14 @@ import (
 	"time"
 )
 
-var seriesJSON = strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","recurrence":["RRULE:FREQ=WEEKLY"],`, 1)
+func seriesFixture() string {
+	return strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","recurrence":["RRULE:FREQ=WEEKLY"],`, 1)
+}
 
-func occurrenceOn(t *testing.T, id string, month time.Month, day, hour int) string {
+func occurrenceOn(t *testing.T, id string, month time.Month, day int) string {
 	t.Helper()
 	zone := parisZone(t)
-	return eventJSON(id, time.Date(2099, month, day, hour, 0, 0, 0, zone), time.Date(2099, month, day, hour+1, 0, 0, 0, zone))
+	return eventJSON(id, time.Date(2099, month, day, 10, 0, 0, 0, zone), time.Date(2099, month, day, 11, 0, 0, 0, zone))
 }
 
 func seriesCalendar(t *testing.T, listing, instances string, onWrite func(http.ResponseWriter, *http.Request)) (*service, *[]recordedCall) {
@@ -33,7 +35,7 @@ func seriesCalendar(t *testing.T, listing, instances string, onWrite func(http.R
 }
 
 func TestRespondToASeriesWithNoUpcomingOccurrenceIsRefused(t *testing.T) {
-	service, calls := seriesCalendar(t, seriesJSON, "", noWrite(t))
+	service, calls := seriesCalendar(t, seriesFixture(), "", noWrite(t))
 	_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Date(2100, 1, 1, 0, 0, 0, 0, parisZone(t)))
 	if !errors.Is(err, ErrEventPast) {
 		t.Fatalf("respond error = %v, want ErrEventPast", err)
@@ -44,7 +46,7 @@ func TestRespondToASeriesWithNoUpcomingOccurrenceIsRefused(t *testing.T) {
 }
 
 func TestRespondToASeriesAnswersItsWholeSeriesWhileOccurrencesRemain(t *testing.T) {
-	service, calls := seriesCalendar(t, seriesJSON, occurrenceOn(t, "i1", time.March, 28, 10), func(writer http.ResponseWriter, _ *http.Request) {
+	service, calls := seriesCalendar(t, seriesFixture(), occurrenceOn(t, "i1", time.March, 28), func(writer http.ResponseWriter, _ *http.Request) {
 		reply(t, writer, `{}`)
 	})
 	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, time.Date(2099, 3, 1, 0, 0, 0, 0, parisZone(t)))
@@ -57,7 +59,7 @@ func TestRespondToASeriesAnswersItsWholeSeriesWhileOccurrencesRemain(t *testing.
 }
 
 func TestTheSeriesShowsItsNextOccurrenceAndTheLimitOfItsCheck(t *testing.T) {
-	service, _ := seriesCalendar(t, seriesJSON, occurrenceOn(t, "i1", time.March, 28, 10), noWrite(t))
+	service, _ := seriesCalendar(t, seriesFixture(), occurrenceOn(t, "i1", time.March, 28), noWrite(t))
 	now := time.Date(2099, 3, 1, 0, 0, 0, 0, parisZone(t))
 	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), now)
 	if err != nil {
@@ -78,11 +80,11 @@ func TestASeriesConflictsOnAnyOfItsOccurrencesAndNotOutsideThem(t *testing.T) {
 	busy := eventJSON("busy1", time.Date(2099, time.April, 11, 10, 30, 0, 0, zone), time.Date(2099, time.April, 11, 11, 30, 0, 0, zone))
 	farAway := eventJSON("busy2", time.Date(2099, time.June, 1, 10, 0, 0, 0, zone), time.Date(2099, time.June, 1, 11, 0, 0, 0, zone))
 	instances := strings.Join([]string{
-		occurrenceOn(t, "i1", time.March, 28, 10),
-		occurrenceOn(t, "i2", time.April, 4, 10),
-		occurrenceOn(t, "i3", time.April, 11, 10),
+		occurrenceOn(t, "i1", time.March, 28),
+		occurrenceOn(t, "i2", time.April, 4),
+		occurrenceOn(t, "i3", time.April, 11),
 	}, ",")
-	service, _ := seriesCalendar(t, seriesJSON+","+busy+","+farAway, instances, noWrite(t))
+	service, _ := seriesCalendar(t, seriesFixture()+","+busy+","+farAway, instances, noWrite(t))
 	view, err := service.invitation(t.Context(), "uid1@example.com", zone, time.Date(2099, 3, 1, 0, 0, 0, 0, zone))
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +95,7 @@ func TestASeriesConflictsOnAnyOfItsOccurrencesAndNotOutsideThem(t *testing.T) {
 }
 
 func TestASeriesOverShowsNoConflictAndNoNextOccurrence(t *testing.T) {
-	service, _ := seriesCalendar(t, seriesJSON, "", noWrite(t))
+	service, _ := seriesCalendar(t, seriesFixture(), "", noWrite(t))
 	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Date(2100, 1, 1, 0, 0, 0, 0, parisZone(t)))
 	if err != nil {
 		t.Fatal(err)

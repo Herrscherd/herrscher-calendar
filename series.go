@@ -43,11 +43,11 @@ func (s *service) collectPages(ctx context.Context, endpoint string, query url.V
 
 func convertLive(calendar string, raws []googleEvent, zone *time.Location) ([]calendarEvent, error) {
 	live := []calendarEvent{}
-	for _, raw := range raws {
-		if isCancelled(raw) {
+	for index := range raws {
+		if isCancelled(raws[index]) {
 			continue
 		}
-		event, err := convertEvent(rawEvent{Calendar: calendar, Event: raw}, zone)
+		event, err := convertEvent(rawEvent{Calendar: calendar, Event: raws[index]}, zone)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +58,7 @@ func convertLive(calendar string, raws []googleEvent, zone *time.Location) ([]ca
 
 func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
 	query := url.Values{
-		"timeMin":       {now.Format(time.RFC3339)},
+		paramTimeMin:    {now.Format(time.RFC3339)},
 		paramMaxResults: {strconv.Itoa(pageSize)},
 	}
 	var raws []googleEvent
@@ -75,9 +75,9 @@ func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, 
 	if err != nil {
 		return calendarEvent{}, false, err
 	}
-	for _, event := range live {
-		if event.End.After(now) {
-			return event, true, nil
+	for index := range live {
+		if live[index].End.After(now) {
+			return live[index], true, nil
 		}
 	}
 	return calendarEvent{}, false, nil
@@ -85,8 +85,8 @@ func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, 
 
 func (s *service) instancesBetween(ctx context.Context, calendar, eventID string, win window) ([]calendarEvent, error) {
 	query := url.Values{
-		"timeMin":       {win.from.Format(time.RFC3339)},
-		"timeMax":       {win.to.Format(time.RFC3339)},
+		paramTimeMin:    {win.from.Format(time.RFC3339)},
+		paramTimeMax:    {win.to.Format(time.RFC3339)},
 		paramMaxResults: {strconv.Itoa(pageSize)},
 	}
 	var raws []googleEvent

@@ -14,15 +14,12 @@ func invitationText(view contracts.TextView) (string, error) {
 		return "", err
 	}
 	if result.Status == statusCancelled {
-		return strings.Join([]string{
-			view.Text("calendar.invitation.title", map[string]any{"Title": result.Title}),
-			view.Text("calendar.invitation.cancelled", nil),
-		}, "\n"), nil
+		return view.Text("calendar.invitation.title", map[string]any{"Title": result.Title}) + "\n" + view.Text("calendar.invitation.cancelled", nil), nil
 	}
 	lines := []string{
 		view.Text("calendar.invitation.title", map[string]any{"Title": result.Title}),
 		view.Text("calendar.invitation.organizer", map[string]any{"Organizer": result.Organizer}),
-		view.Text("calendar.invitation.when", map[string]any{"Start": result.Start.Format(time.RFC3339), "End": result.End.Format(time.RFC3339)}),
+		view.Text("calendar.invitation.when", map[string]any{placeholderStart: result.Start.Format(time.RFC3339), "End": result.End.Format(time.RFC3339)}),
 		view.Text("calendar.invitation.response", map[string]any{"Response": responseLabel(view, result.Response)}),
 	}
 	if result.Location != "" {
@@ -35,7 +32,7 @@ func invitationText(view contracts.TextView) (string, error) {
 		return strings.Join(append(lines, view.Text("calendar.invitation.series_over", nil)), "\n"), nil
 	}
 	if result.NextOccurrence != nil {
-		lines = append(lines, view.Text("calendar.invitation.next_occurrence", map[string]any{"Start": result.NextOccurrence.Format(time.RFC3339)}))
+		lines = append(lines, view.Text("calendar.invitation.next_occurrence", map[string]any{placeholderStart: result.NextOccurrence.Format(time.RFC3339)}))
 	}
 	if result.AttendeesIncomplete {
 		lines = append(lines, view.Text("calendar.invitation.attendees_incomplete", nil))

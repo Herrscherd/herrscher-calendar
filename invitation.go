@@ -15,7 +15,15 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-var westernmostZone = time.FixedZone("UTC-12", -12*60*60)
+func westernmostZone() *time.Location {
+	return time.FixedZone("UTC-12", -12*60*60)
+}
+
+const (
+	rankCancelled = iota + 1
+	rankLive
+	rankInvited
+)
 
 const (
 	paramUID    = "uid"
@@ -197,16 +205,16 @@ func (s *service) findInvitation(ctx context.Context, uid string) (located, erro
 
 func invitationRank(event googleEvent) (int, error) {
 	if isCancelled(event) {
-		return 1, nil
+		return rankCancelled, nil
 	}
 	_, _, invited, err := ownAttendee(event.Attendees)
 	if err != nil {
 		return 0, err
 	}
 	if invited {
-		return 3, nil
+		return rankInvited, nil
 	}
-	return 2, nil
+	return rankLive, nil
 }
 
 func (s *service) invitation(ctx context.Context, uid string, zone *time.Location, now time.Time) (invitationView, error) {
@@ -300,14 +308,8 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if answerErr := checkAnswerable(event, now); answerErr != nil {
 		return respondResult{}, answerErr
 	}
-	if len(event.Recurrence) > 0 {
-		_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, time.UTC)
-		if err != nil {
-			return respondResult{}, err
-		}
-		if !upcoming {
-			return respondResult{}, ErrEventPast
-		}
+	if upcomingErr := s.checkUpcoming(ctx, calendar, event, now); upcomingErr != nil {
+		return respondResult{}, upcomingErr
 	}
 	own, ownRaw, found, err := ownAttendee(event.Attendees)
 	if err != nil {
@@ -352,7 +354,7 @@ func checkAnswerable(event googleEvent, now time.Time) error {
 	if len(event.Recurrence) > 0 {
 		return nil
 	}
-	end, _, err := eventInstant(event.End, westernmostZone)
+	end, _, err := eventInstant(event.End, westernmostZone())
 	if err != nil {
 		return err
 	}
@@ -362,7 +364,21 @@ func checkAnswerable(event googleEvent, now time.Time) error {
 	return nil
 }
 
-func ownAttendee(raws []json.RawMessage) (googleAttendee, json.RawMessage, bool, error) {
+func (s *service) checkUpcoming(ctx context.Context, calendar string, event googleEvent, now time.Time) error {
+	if len(event.Recurrence) == 0 {
+		return nil
+	}
+	_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, time.UTC)
+	if err != nil {
+		return err
+	}
+	if !upcoming {
+		return ErrEventPast
+	}
+	return nil
+}
+
+func ownAttendee(raws []json.RawMessage) (own googleAttendee, ownRaw json.RawMessage, found bool, failure error) {
 	for _, raw := range raws {
 		var attendee googleAttendee
 		if err := json.Unmarshal(raw, &attendee); err != nil {
