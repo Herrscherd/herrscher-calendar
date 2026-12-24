@@ -72,8 +72,8 @@ func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, 
 		next, found, convertErr = firstUnfinished(calendar, items, now, zone)
 		return found || convertErr != nil
 	})
-	if err = errors.Join(err, convertErr); err != nil {
-		return calendarEvent{}, false, err
+	if failure := errors.Join(err, convertErr); failure != nil {
+		return calendarEvent{}, false, failure
 	}
 	return next, found, nil
 }
