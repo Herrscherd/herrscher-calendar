@@ -350,7 +350,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 	if err != nil {
 		return calendarEvent{}, err
 	}
-	own, _, _, err := ownAttendee(raw.Event.Attendees)
+	self, err := ownAttendee(raw.Event.Attendees)
 	if err != nil {
 		return calendarEvent{}, err
 	}
@@ -363,7 +363,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 		ICalUID:          raw.Event.ICalUID,
 		RecurringEventID: raw.Event.RecurringEventID,
 		OrganizedBySelf:  raw.Event.Organizer.Self,
-		Declined:         own.ResponseStatus == responseDeclined,
+		Declined:         self.attendee.ResponseStatus == responseDeclined,
 		Start:            start.In(zone),
 		End:              end.In(zone),
 		AllDay:           allDay,

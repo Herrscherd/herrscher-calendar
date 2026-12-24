@@ -15,8 +15,10 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+const westernmostOffset = -12 * time.Hour
+
 func westernmostZone() *time.Location {
-	return time.FixedZone("UTC-12", -12*60*60)
+	return time.FixedZone("UTC-12", int(westernmostOffset/time.Second))
 }
 
 const (
@@ -207,11 +209,11 @@ func invitationRank(event googleEvent) (int, error) {
 	if isCancelled(event) {
 		return rankCancelled, nil
 	}
-	_, _, invited, err := ownAttendee(event.Attendees)
+	self, err := ownAttendee(event.Attendees)
 	if err != nil {
 		return 0, err
 	}
-	if invited {
+	if self.found {
 		return rankInvited, nil
 	}
 	return rankLive, nil
@@ -246,7 +248,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 			return invitationView{}, err
 		}
 	}
-	own, _, invited, err := ownAttendee(raw.Attendees)
+	self, err := ownAttendee(raw.Attendees)
 	if err != nil {
 		return invitationView{}, err
 	}
@@ -263,10 +265,10 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 		Recurring: len(raw.Recurrence) > 0,
 		Conflicts: conflicts,
 	}
-	if invited {
-		view.Response = own.ResponseStatus
+	if self.found {
+		view.Response = self.attendee.ResponseStatus
 	}
-	view.AttendeesIncomplete = raw.AttendeesOmitted && !invited
+	view.AttendeesIncomplete = raw.AttendeesOmitted && !self.found
 	if isSeriesMaster(raw) && !isCancelled(raw) {
 		view.SeriesOver = !series.found
 		if series.found {
@@ -311,11 +313,11 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if upcomingErr := s.checkUpcoming(ctx, calendar, event, now); upcomingErr != nil {
 		return respondResult{}, upcomingErr
 	}
-	own, ownRaw, found, err := ownAttendee(event.Attendees)
+	self, err := ownAttendee(event.Attendees)
 	if err != nil {
 		return respondResult{}, err
 	}
-	if !found {
+	if !self.found {
 		if event.AttendeesOmitted {
 			return respondResult{}, ErrAttendeesIncomplete
 		}
@@ -323,13 +325,13 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	}
 	target := answer.responseStatus()
 	result := respondResult{Calendar: calendar, Event: event.ID, Response: target, Recurring: len(event.Recurrence) > 0}
-	if own.ResponseStatus == target {
+	if self.attendee.ResponseStatus == target {
 		return result, nil
 	}
 	if event.Etag == "" {
 		return respondResult{}, ErrEventUnversioned
 	}
-	answered, err := withResponseStatus(ownRaw, target)
+	answered, err := withResponseStatus(self.raw, target)
 	if err != nil {
 		return respondResult{}, err
 	}
@@ -378,17 +380,23 @@ func (s *service) checkUpcoming(ctx context.Context, calendar string, event goog
 	return nil
 }
 
-func ownAttendee(raws []json.RawMessage) (own googleAttendee, ownRaw json.RawMessage, found bool, failure error) {
-	for _, raw := range raws {
+type selfAttendee struct {
+	attendee googleAttendee
+	raw      json.RawMessage
+	found    bool
+}
+
+func ownAttendee(raws []json.RawMessage) (selfAttendee, error) {
+	for index := range raws {
 		var attendee googleAttendee
-		if err := json.Unmarshal(raw, &attendee); err != nil {
-			return googleAttendee{}, nil, false, ErrResponseInvalid
+		if err := json.Unmarshal(raws[index], &attendee); err != nil {
+			return selfAttendee{}, ErrResponseInvalid
 		}
 		if attendee.Self {
-			return attendee, raw, true, nil
+			return selfAttendee{attendee: attendee, raw: raws[index], found: true}, nil
 		}
 	}
-	return googleAttendee{}, nil, false, nil
+	return selfAttendee{}, nil
 }
 
 func withResponseStatus(raw json.RawMessage, responseStatus string) (json.RawMessage, error) {
