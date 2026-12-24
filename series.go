@@ -2,14 +2,18 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/url"
-	"slices"
 	"strconv"
 	"time"
 )
 
-const seriesLookahead = 30 * 24 * time.Hour
+const (
+	seriesLookahead   = 30 * 24 * time.Hour
+	easternmostOffset = 14 * time.Hour
+	dayEndSpread      = easternmostOffset - westernmostOffset
+)
 
 type seriesReading struct {
 	next      calendarEvent
@@ -58,19 +62,23 @@ func convertLive(calendar string, raws []googleEvent, zone *time.Location) ([]ca
 
 func (s *service) nextOccurrence(ctx context.Context, calendar, eventID string, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
 	query := url.Values{
-		paramTimeMin:    {now.Format(time.RFC3339)},
+		paramTimeMin:    {now.Add(-dayEndSpread).Format(time.RFC3339)},
 		paramMaxResults: {strconv.Itoa(pageSize)},
 	}
-	var raws []googleEvent
+	var next calendarEvent
+	var found bool
+	var convertErr error
 	err := s.collectPages(ctx, instancesPath(calendar, eventID), query, func(items []googleEvent) bool {
-		raws = append(raws, items...)
-		return slices.ContainsFunc(items, func(raw googleEvent) bool {
-			return !isCancelled(raw)
-		})
+		next, found, convertErr = firstUnfinished(calendar, items, now, zone)
+		return found || convertErr != nil
 	})
-	if err != nil {
+	if err = errors.Join(err, convertErr); err != nil {
 		return calendarEvent{}, false, err
 	}
+	return next, found, nil
+}
+
+func firstUnfinished(calendar string, raws []googleEvent, now time.Time, zone *time.Location) (calendarEvent, bool, error) {
 	live, err := convertLive(calendar, raws, zone)
 	if err != nil {
 		return calendarEvent{}, false, err

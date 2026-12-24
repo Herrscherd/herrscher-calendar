@@ -3,6 +3,7 @@ package calendar
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +173,68 @@ func TestAnInviteeAnswersASingleOccurrenceOfASeries(t *testing.T) {
 	patches := patchesOf(*calls)
 	if len(patches) != 1 || !strings.HasSuffix(patches[0].path, "/events/exc1") || result.Recurring {
 		t.Fatalf("patches = %+v, result = %+v, want one PATCH on the occurrence exc1 only", patches, result)
+	}
+}
+
+func TestTheChosenEventDoesNotDependOnTheOrderOfTheCopies(t *testing.T) {
+	master := googleEvent{ID: "master", Status: "confirmed", Recurrence: []string{"RRULE:FREQ=DAILY"}}
+	exception := googleEvent{ID: "exception", Status: "confirmed", RecurringEventID: "master"}
+	single := googleEvent{ID: "single", Status: "confirmed"}
+	cancelled := googleEvent{ID: "cancelled", Status: statusCancelled}
+	cases := map[string]struct {
+		copies  []googleEvent
+		want    string
+		wantErr error
+	}{
+		"no copy":                 {wantErr: ErrInvitationNotFound},
+		"master and exception":    {copies: []googleEvent{master, exception}, want: "master"},
+		"live and cancelled":      {copies: []googleEvent{single, cancelled}, want: "single"},
+		"exception and cancelled": {copies: []googleEvent{exception, cancelled}, want: "exception"},
+		"only cancelled":          {copies: []googleEvent{cancelled}, want: "cancelled"},
+		"two live":                {copies: []googleEvent{single, exception}, wantErr: ErrUIDAmbiguous},
+		"two masters":             {copies: []googleEvent{master, master}, wantErr: ErrUIDAmbiguous},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			reversed := slices.Clone(test.copies)
+			slices.Reverse(reversed)
+			for _, copies := range [][]googleEvent{test.copies, reversed} {
+				got, err := chooseEvent(copies)
+				if !errors.Is(err, test.wantErr) || got.ID != test.want {
+					t.Fatalf("chooseEvent = %q, %v, want %q, %v", got.ID, err, test.want, test.wantErr)
+				}
+			}
+		})
+	}
+}
+
+func TestAnAmbiguousCalendarHidesOnlyACopyWithoutTheAccount(t *testing.T) {
+	twins := invitationJSON + "," + variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev2"`)
+	invited := variantOf(invitationJSON, `"id":"ev1"`, `"id":"ev3"`)
+	cases := map[string]struct {
+		shared  string
+		want    string
+		wantErr error
+	}{
+		"invited elsewhere":     {shared: invited, want: "ev3"},
+		"not invited elsewhere": {shared: variantOf(invited, `"self":true`, `"self":false`), wantErr: ErrUIDAmbiguous},
+		"absent elsewhere":      {wantErr: ErrUIDAmbiguous},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			var calls []recordedCall
+			service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+				listing := twins
+				if strings.Contains(request.URL.Path, "shared@example.com") {
+					listing = test.shared
+				}
+				reply(t, writer, `{"items":[`+itemsWithUID(t, listing, request.URL.Query())+`]}`)
+			})
+			service.exposed = []string{primaryCalendar, "shared@example.com"}
+			view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
+			if !errors.Is(err, test.wantErr) || view.Event != test.want {
+				t.Fatalf("invitation = %q, %v, want %q, %v", view.Event, err, test.want, test.wantErr)
+			}
+		})
 	}
 }

@@ -39,7 +39,7 @@ var (
 	// ErrInvitationNotFound reports a UID that no event of the calendars the instance exposes carries.
 	ErrInvitationNotFound = errors.New("no event of the exposed calendars carries that UID")
 	// ErrUIDInvalid reports a UID that is empty, too long, or holds a space or a control character.
-	ErrUIDInvalid = errors.New("the invitation needs its UID: one value of at most 255 characters, without spaces")
+	ErrUIDInvalid = errors.New("the invitation needs its UID: one value of at most 255 bytes, without spaces")
 	// ErrAnswerInvalid reports an answer that is neither yes nor no.
 	ErrAnswerInvalid = errors.New("the answer must be yes or no")
 	// ErrNotParticipant reports an event whose invitees do not include the account.
@@ -183,9 +183,14 @@ type located struct {
 func (s *service) findInvitation(ctx context.Context, uid string) (located, error) {
 	var best located
 	bestRank := 0
+	ambiguous := false
 	for _, calendar := range s.exposed {
 		event, err := s.findByUID(ctx, calendar, uid)
 		if errors.Is(err, ErrInvitationNotFound) {
+			continue
+		}
+		if errors.Is(err, ErrUIDAmbiguous) {
+			ambiguous = true
 			continue
 		}
 		if err != nil {
@@ -198,6 +203,9 @@ func (s *service) findInvitation(ctx context.Context, uid string) (located, erro
 		if rank > bestRank {
 			best, bestRank = located{calendar: calendar, event: event}, rank
 		}
+	}
+	if ambiguous && bestRank < rankInvited {
+		return located{}, ErrUIDAmbiguous
 	}
 	if bestRank == 0 {
 		return located{}, ErrInvitationNotFound
@@ -370,7 +378,7 @@ func (s *service) checkUpcoming(ctx context.Context, calendar string, event goog
 	if len(event.Recurrence) == 0 {
 		return nil
 	}
-	_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, time.UTC)
+	_, upcoming, err := s.nextOccurrence(ctx, calendar, event.ID, now, westernmostZone())
 	if err != nil {
 		return err
 	}

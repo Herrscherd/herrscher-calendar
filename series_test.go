@@ -2,7 +2,10 @@ package calendar
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +105,76 @@ func TestASeriesOverShowsNoConflictAndNoNextOccurrence(t *testing.T) {
 	}
 	if !view.SeriesOver || view.NextOccurrence != nil || view.ConflictsUntil != nil || len(view.Conflicts) != 0 {
 		t.Fatalf("view = %+v, want a finished series with no next occurrence and no conflict", view)
+	}
+}
+
+const calendarAheadOfUTC = 14 * time.Hour
+
+func allDayOccurrence(id string, day int) string {
+	return fmt.Sprintf(`{"id":%q,"status":"confirmed","start":{"date":"2099-03-%02d"},"end":{"date":"2099-03-%02d"}}`, id, day, day+1)
+}
+
+func allDayInstances(t *testing.T, query url.Values, days []int) string {
+	t.Helper()
+	from, err := time.Parse(time.RFC3339, query.Get(paramTimeMin))
+	if err != nil {
+		t.Error(err)
+	}
+	listed := slices.DeleteFunc(slices.Clone(days), func(day int) bool {
+		return !time.Date(2099, time.March, day+1, 0, 0, 0, 0, time.UTC).Add(-calendarAheadOfUTC).After(from)
+	})
+	index := len(query.Get("pageToken"))
+	if index >= len(listed) {
+		return `{"items":[]}`
+	}
+	occurrence := allDayOccurrence(fmt.Sprintf("i%d", listed[index]), listed[index])
+	return fmt.Sprintf(`{"items":[%s],"nextPageToken":%q}`, occurrence, strings.Repeat("p", index+1))
+}
+
+func allDaySeriesCalendar(t *testing.T, days ...int) *service {
+	t.Helper()
+	var calls []recordedCall
+	return recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+		query := request.URL.Query()
+		switch {
+		case request.Method == http.MethodPatch:
+			reply(t, writer, `{}`)
+		case strings.HasSuffix(request.URL.Path, "/instances"):
+			reply(t, writer, allDayInstances(t, query, days))
+		default:
+			reply(t, writer, `{"items":[`+itemsWithUID(t, seriesFixture(), query)+`]}`)
+		}
+	})
+}
+
+func TestAnAllDaySeriesIsAnswerableUntilItsLastDayIsOverEverywhere(t *testing.T) {
+	cases := map[string]struct {
+		now     time.Time
+		wantErr error
+	}{
+		"the day goes on in the west": {now: time.Date(2099, time.March, 29, 11, 59, 0, 0, time.UTC)},
+		"the day is over everywhere":  {now: time.Date(2099, time.March, 29, 12, 0, 0, 0, time.UTC), wantErr: ErrEventPast},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			service := allDaySeriesCalendar(t, 28)
+			_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, test.now)
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("respond error = %v, want %v", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestTheNextOccurrenceIsFoundBehindAPageOfFinishedOnes(t *testing.T) {
+	service := allDaySeriesCalendar(t, 27, 28, 29)
+	now := time.Date(2099, time.March, 29, 9, 0, 0, 0, time.UTC)
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2099, time.March, 29, 0, 0, 0, 0, parisZone(t))
+	if view.SeriesOver || view.NextOccurrence == nil || !view.NextOccurrence.Equal(want) {
+		t.Fatalf("view = %+v, want the occurrence of %v", view, want)
 	}
 }
