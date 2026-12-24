@@ -11,23 +11,25 @@ import (
 )
 
 const (
-	operationCalendars = "calendars"
-	operationEvents    = "events"
-	operationFree      = "free"
-	operationCreate    = "create"
-	operationInvite    = "invite"
-	operationBook      = "book"
-	operationLink      = "link"
-	operationUnlink    = "unlink"
-	originCalendar     = "calendar"
-	paramAccount       = "account"
-	paramCalendar      = "calendar"
-	paramEvent         = "event"
-	paramMeeting       = "meeting"
-	paramSession       = "session"
-	paramEmails        = "emails"
-	paramTitle         = "title"
-	maxEventsBytes     = 4 << 20
+	operationCalendars  = "calendars"
+	operationEvents     = "events"
+	operationFree       = "free"
+	operationCreate     = "create"
+	operationInvite     = "invite"
+	operationBook       = "book"
+	operationLink       = "link"
+	operationUnlink     = "unlink"
+	operationInvitation = "invitation"
+	operationRespond    = "respond"
+	originCalendar      = "calendar"
+	paramAccount        = "account"
+	paramCalendar       = "calendar"
+	paramEvent          = "event"
+	paramMeeting        = "meeting"
+	paramSession        = "session"
+	paramEmails         = "emails"
+	paramTitle          = "title"
+	maxEventsBytes      = 4 << 20
 )
 
 type calendarListing struct {
@@ -70,14 +72,14 @@ func (reading eventsReading) meta(call contracts.OperationCall) any {
 
 // Connector declares the calendar connector.
 func Connector() *contracts.Connector {
-	return connectorWith()
+	return connectorWith(googleBase)
 }
 
-func connectorWith() *contracts.Connector {
-	calendarSync := &syncer{base: googleBase}
+func connectorWith(base string) *contracts.Connector {
+	calendarSync := &syncer{base: base}
 	reminders := &reminderLedger{}
 	prep := &prepper{}
-	return contracts.NewConnector(Family, kinds(), buildFactory,
+	return contracts.NewConnector(Family, kinds(), buildFactory(base),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{accountParam()},
@@ -150,6 +152,14 @@ func connectorWith() *contracts.Connector {
 			},
 			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
 		}, messaged(writing(bookCall))),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationInvitation, Help: "calendar.op.invitation", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{accountParam(), uidParam(), zoneParam()},
+		}, messaged(invitationCall)).WithText(invitationText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRespond, Help: "calendar.op.respond", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), calendarParam(), uidParam(), answerParam()},
+		}, messaged(writing(respondCall))).WithText(respondText),
 	).WithHooks(contracts.ConnectorHooks{
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,
@@ -229,9 +239,11 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
-	account, err := newAccountService(googleBase, config, secrets)
-	return account, withMessage(err)
+func buildFactory(base string) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) (*service, error) {
+	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+		account, err := newAccountService(base, config, secrets)
+		return account, withMessage(err)
+	}
 }
 
 func newAccountService(base string, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
@@ -253,7 +265,7 @@ func listCalendars(ctx context.Context, account *service, _ contracts.OperationC
 	}
 	listings := make([]calendarListing, 0, len(entries))
 	for _, entry := range entries {
-		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanTitle(entry.Summary), Exposed: account.sees(entry)})
+		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanText(entry.Summary), Exposed: account.sees(entry)})
 	}
 	return contracts.OperationOutput{Data: listings}, nil
 }

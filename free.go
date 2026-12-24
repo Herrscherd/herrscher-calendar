@@ -20,7 +20,7 @@ func busyIntervals(events []calendarEvent) []interval {
 	var busy []interval
 	for index := range events {
 		event := &events[index]
-		if event.Status == statusCancelled || event.Transparency == transparencyTransparent {
+		if event.Status == statusCancelled || event.Declined || event.Transparency == transparencyTransparent {
 			continue
 		}
 		if !event.End.After(event.Start) {

@@ -22,13 +22,17 @@ const (
 	googleBase              = "https://www.googleapis.com/calendar/v3"
 	maxResponseBytes        = 4 << 20
 	pageSize                = 250
+	paramMaxResults         = "maxResults"
+	paramTimeMin            = "timeMin"
+	paramTimeMax            = "timeMax"
 	maxPages                = 20
 	requestTimeout          = 20 * time.Second
 	allDayLayout            = "2006-01-02"
 	statusConfirmed         = "confirmed"
 	statusCancelled         = "cancelled"
+	responseDeclined        = "declined"
 	transparencyTransparent = "transparent"
-	maxTitleRunes           = 200
+	maxTextRunes            = 200
 )
 
 var (
@@ -99,7 +103,8 @@ type googleTime struct {
 }
 
 type googleOrganizer struct {
-	Self bool `json:"self"`
+	Email string `json:"email"`
+	Self  bool   `json:"self"`
 }
 
 type googleEvent struct {
@@ -107,12 +112,16 @@ type googleEvent struct {
 	Etag             string            `json:"etag,omitempty"`
 	Status           string            `json:"status"`
 	Summary          string            `json:"summary"`
+	Location         string            `json:"location,omitempty"`
 	Transparency     string            `json:"transparency"`
+	ICalUID          string            `json:"iCalUID,omitempty"`
 	RecurringEventID string            `json:"recurringEventId,omitempty"`
+	Recurrence       []string          `json:"recurrence,omitempty"`
 	Organizer        googleOrganizer   `json:"organizer"`
 	Start            googleTime        `json:"start"`
 	End              googleTime        `json:"end"`
 	Attendees        []json.RawMessage `json:"attendees,omitempty"`
+	AttendeesOmitted bool              `json:"attendeesOmitted,omitempty"`
 }
 
 type eventsPage struct {
@@ -131,8 +140,10 @@ type calendarEvent struct {
 	Title            string    `json:"title"`
 	Status           string    `json:"-"`
 	Transparency     string    `json:"-"`
+	ICalUID          string    `json:"-"`
 	RecurringEventID string    `json:"-"`
 	OrganizedBySelf  bool      `json:"-"`
+	Declined         bool      `json:"-"`
 	Start            time.Time `json:"start"`
 	End              time.Time `json:"end"`
 	AllDay           bool      `json:"all_day"`
@@ -183,7 +194,9 @@ func (s *service) call(ctx context.Context, method, endpoint string, query url.V
 		return departed(method, ErrServiceUnreachable, true)
 	}
 	defer func() {
-		err = errors.Join(err, response.Body.Close())
+		if closeErr := response.Body.Close(); closeErr != nil {
+			err = errors.Join(err, departed(method, closeErr, true))
+		}
 	}()
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
@@ -263,7 +276,7 @@ func (s *service) calendarList(ctx context.Context) ([]calendarEntry, error) {
 	token := ""
 	for range maxPages {
 		var page calendarListPage
-		query := url.Values{"maxResults": {strconv.Itoa(pageSize)}}
+		query := url.Values{paramMaxResults: {strconv.Itoa(pageSize)}}
 		if token != "" {
 			query.Set("pageToken", token)
 		}
@@ -285,11 +298,11 @@ func (s *service) rawEvents(ctx context.Context, calendar string, win window) ([
 	for range maxPages {
 		var page eventsPage
 		query := url.Values{
-			"timeMin":      {win.from.Format(time.RFC3339)},
-			"timeMax":      {win.to.Format(time.RFC3339)},
-			"singleEvents": {"true"},
-			"orderBy":      {"startTime"},
-			"maxResults":   {strconv.Itoa(pageSize)},
+			paramTimeMin:    {win.from.Format(time.RFC3339)},
+			paramTimeMax:    {win.to.Format(time.RFC3339)},
+			"singleEvents":  {"true"},
+			"orderBy":       {"startTime"},
+			paramMaxResults: {strconv.Itoa(pageSize)},
 		}
 		if token != "" {
 			query.Set("pageToken", token)
@@ -337,14 +350,20 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 	if err != nil {
 		return calendarEvent{}, err
 	}
+	self, err := ownAttendee(raw.Event.Attendees)
+	if err != nil {
+		return calendarEvent{}, err
+	}
 	return calendarEvent{
 		Calendar:         raw.Calendar,
 		ID:               raw.Event.ID,
-		Title:            cleanTitle(raw.Event.Summary),
+		Title:            cleanText(raw.Event.Summary),
 		Status:           raw.Event.Status,
 		Transparency:     raw.Event.Transparency,
+		ICalUID:          raw.Event.ICalUID,
 		RecurringEventID: raw.Event.RecurringEventID,
 		OrganizedBySelf:  raw.Event.Organizer.Self,
+		Declined:         self.attendee.ResponseStatus == responseDeclined,
 		Start:            start.In(zone),
 		End:              end.In(zone),
 		AllDay:           allDay,
@@ -370,13 +389,13 @@ func eventInstant(moment googleTime, zone *time.Location) (time.Time, bool, erro
 	return time.Time{}, false, ErrResponseInvalid
 }
 
-func cleanTitle(raw string) string {
-	kept := make([]rune, 0, maxTitleRunes)
+func cleanText(raw string) string {
+	kept := make([]rune, 0, maxTextRunes)
 	for _, char := range raw {
-		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) {
+		if unicode.IsControl(char) || unicode.In(char, unicode.Cf, unicode.Zl, unicode.Zp) {
 			continue
 		}
-		if len(kept) == maxTitleRunes {
+		if len(kept) == maxTextRunes {
 			break
 		}
 		kept = append(kept, char)

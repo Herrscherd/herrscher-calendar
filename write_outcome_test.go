@@ -3,8 +3,10 @@ package calendar
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,6 +24,7 @@ func writeOperations() []writeOperation {
 		{name: operationCreate, verb: http.MethodPost, run: createEventCall},
 		{name: operationInvite, verb: http.MethodPatch, run: inviteCall},
 		{name: operationBook, verb: http.MethodPost, run: bookCall},
+		{name: operationRespond, verb: http.MethodPatch, run: respondCall},
 	}
 }
 
@@ -33,6 +36,8 @@ func writeCallFor(t *testing.T, operation string) contracts.OperationCall {
 		delete(call.Values, paramEmails)
 	case operationInvite:
 		call.Values = map[string]string{paramEvent: "ev1", paramEmails: "ana@example.com"}
+	case operationRespond:
+		call.Values = map[string]string{paramUID: "uid1@example.com", paramAnswer: answerYes}
 	}
 	return call
 }
@@ -40,6 +45,10 @@ func writeCallFor(t *testing.T, operation string) contracts.OperationCall {
 func answerReads(t *testing.T, writer http.ResponseWriter, request *http.Request) {
 	t.Helper()
 	if strings.HasSuffix(request.URL.Path, "/events") {
+		if request.URL.Query().Has("iCalUID") {
+			reply(t, writer, `{"items":[`+invitationJSON+`]}`)
+			return
+		}
 		reply(t, writer, `{"items":[]}`)
 		return
 	}
@@ -98,15 +107,105 @@ func TestEveryWriteLostAfterSendingIsUnknown(t *testing.T) {
 	}
 }
 
+type refusedStatus struct {
+	status int
+	want   error
+}
+
+func wantRefusedByTheService(t *testing.T, err error, refused refusedStatus) {
+	t.Helper()
+	if errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Fatalf("err = %v, a refused write is neither unknown nor unsent", err)
+	}
+	if refused.want != nil {
+		if !errors.Is(err, refused.want) {
+			t.Fatalf("err = %v, want %v", err, refused.want)
+		}
+		return
+	}
+	var serviceErr *ServiceError
+	if !errors.As(err, &serviceErr) || serviceErr.Status != refused.status {
+		t.Fatalf("err = %v, want the service error with status %d", err, refused.status)
+	}
+}
+
 func TestEveryWriteRefusedByTheServiceIsNeitherUnknownNorUnsent(t *testing.T) {
+	refusals := []refusedStatus{
+		{status: http.StatusBadRequest},
+		{status: http.StatusPreconditionFailed, want: ErrEventChanged},
+		{status: http.StatusTooManyRequests},
+	}
+	for _, operation := range writeOperations() {
+		for _, refused := range refusals {
+			t.Run(operation.name+" "+strconv.Itoa(refused.status), func(t *testing.T) {
+				err := runWrite(t, operation, func(writer http.ResponseWriter, _ *http.Request) {
+					writer.WriteHeader(refused.status)
+				})
+				wantRefusedByTheService(t, err, refused)
+			})
+		}
+	}
+}
+
+func TestAWriteWhoseBodyCannotBeClosedAfterSendingIsUnknown(t *testing.T) {
+	service := serve(t, func(writer http.ResponseWriter, _ *http.Request) {
+		reply(t, writer, `{"id":"ev1"}`)
+	})
+	service.client = &http.Client{Transport: closeFailing{next: http.DefaultTransport}}
+	var created googleEvent
+	err := service.call(t.Context(), http.MethodPost, "/calendars/primary/events", nil, "", newEvent{Summary: bookTitle}, &created)
+	wantUnknown(t, writeFailure(err))
+}
+
+type closeFailing struct {
+	next http.RoundTripper
+}
+
+func (transport closeFailing) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := transport.next.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	response.Body = unclosable{ReadCloser: response.Body}
+	return response, nil
+}
+
+type unclosable struct {
+	io.ReadCloser
+}
+
+func (body unclosable) Close() error {
+	if err := body.ReadCloser.Close(); err != nil {
+		return err
+	}
+	return errors.New("the connection could not be released")
+}
+
+func TestEveryWriteLostAfterSendingThroughTheDeclaredConnectorIsUnknown(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			answerReads(t, writer, request)
+			return
+		}
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	name := mustName(t, "perso")
+	instance, err := connectorWith(server.URL).Build(t.Context(), contracts.ConnectorConfig{
+		Instance: name,
+		Kind:     connectorWith(server.URL).Kinds()[0].Name,
+		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client", settingCalendars: primaryCalendar}},
+		Dir:      t.TempDir(),
+	}, tokenSecrets(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, operation := range writeOperations() {
 		t.Run(operation.name, func(t *testing.T) {
-			err := runWrite(t, operation, func(writer http.ResponseWriter, _ *http.Request) {
-				writer.WriteHeader(http.StatusPreconditionFailed)
-			})
-			if !errors.Is(err, ErrEventChanged) || errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, contracts.ErrConnectorUnsent) {
-				t.Fatalf("err = %v, want ErrEventChanged alone", err)
-			}
+			call := writeCallFor(t, operation.name)
+			call.Target = name
+			_, err := instance.Run(t.Context(), operation.name, call)
+			wantUnknown(t, err)
 		})
 	}
 }
@@ -143,9 +242,9 @@ func TestAWriteWhoseConnectionIsRefusedIsUnsent(t *testing.T) {
 
 func TestEveryDeclaredWriteWithoutATokenTellsTheHostNothingLeft(t *testing.T) {
 	name := mustName(t, "perso")
-	instance, err := connectorWith().Build(t.Context(), contracts.ConnectorConfig{
+	instance, err := connectorWith(googleBase).Build(t.Context(), contracts.ConnectorConfig{
 		Instance: name,
-		Kind:     connectorWith().Kinds()[0].Name,
+		Kind:     connectorWith(googleBase).Kinds()[0].Name,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client", settingCalendars: primaryCalendar}},
 		Dir:      t.TempDir(),
 	}, keptSecrets{})

@@ -21,7 +21,8 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   window. The scheduled runs of the host take one minute each in the busy
   times. When the host lists too many of them to tell which times are free, the
   call is refused with `ErrOccupationsCapped` instead of giving a free window
-  that may be taken.
+  that may be taken. An event the account declined takes no time here, nor in
+  `create`, `book` and the conflicts of `invitation`; `events` still lists it.
 - `create` writes an event in one exposed calendar. It is an effect write and
   proposable: an agent may propose a call, and the operator keeps or ignores
   it. The event never has invitees: the call sends no invitation, and the
@@ -55,6 +56,49 @@ Category: connector. Port: `contracts.Connector`. Family: `calendar`.
   error and says nothing was kept. A read that fails before the write is a
   failure before anything left, so nothing was written. The answer is the event,
   its invitees and whether it was kept.
+- `invitation` reads an invitation from the mail by its iCalendar UID, looked up
+  in the exposed calendars. It is an effect read, so a session may run it. The
+  answer gives the event (title, organizer, start, end, location, recurrence),
+  the answer the account has given so far, and the busy events of the exposed
+  calendars that overlap the event. The invitation itself, and every other copy
+  of it that carries the same UID (in any exposed calendar), is never a conflict.
+  When nothing overlaps, the answer says so. The location and the organizer are
+  cleaned of control characters. A UID that no exposed event carries is a typed
+  refusal (`ErrInvitationNotFound`).
+  When one UID is carried by several events, one is chosen by fixed rules: a
+  series master wins over its exceptions; a live copy wins over a cancelled one;
+  across exposed calendars, the copy where the account is an invitee wins. If
+  the rules cannot tell the events apart (several live events of one calendar,
+  without a series master, and no other exposed calendar where the account is an
+  invitee), the call is refused (`ErrUIDAmbiguous`). When every
+  copy is cancelled, the answer shows the cancelled status and no conflict.
+  For a recurring series, the answer gives the next occurrence and the instant up
+  to which busy events are checked: 30 days after that occurrence. The conflicts
+  are the busy events of the exposed calendars that overlap any occurrence in
+  that window. A series with no occurrence left is shown as over, with no
+  conflict (`series_over`).
+- `respond` answers yes or no to an invitation by its UID, in the one exposed
+  calendar the call names: `invitation` gives that calendar. It is an effect
+  admin, reserved to the operator and not proposable, so no agent can reach it.
+  It changes only the `responseStatus` of the account's own attendee entry. The
+  write sends only that entry, with `attendeesOmitted` set to true, so Google
+  Calendar keeps the other invitees as they are. The write carries the etag read
+  just before as `If-Match` and asks Google Calendar to send the update to the
+  organizer (`sendUpdates=all`). An etag that changed since the read is a refusal
+  (`ErrEventChanged`): nothing is overwritten and the call is not replayed. When
+  the event is a series master, the answer targets the master, never one of its
+  exceptions. When the account already gave that answer, nothing is written and
+  the answer says so. A cancelled event, an event the account organizes, an
+  event that is already over, and an event that does not list the account as an
+  invitee are typed refusals (`ErrEventCancelled`, `ErrOrganizerSelf`,
+  `ErrEventPast`, `ErrNotParticipant`). A list of invitees that the service
+  truncates and that does not show the account is refused
+  (`ErrAttendeesIncomplete`). A recurring series is answered as a whole, and is
+  refused as over (`ErrEventPast`) when no occurrence is left to come. An all-day
+  event or occurrence is over only once its day has ended everywhere. A single
+  occurrence is answered alone. The write follows the shared unknown-outcome rule
+  below: a relaunch after an unknown outcome finds the answer already given and
+  writes nothing.
 
 ### The same event
 
@@ -65,13 +109,13 @@ status is `confirmed`; it is not transparent (marked "free"); it is not an
 occurrence of a recurring series; and the operator is its organizer. Any event
 that misses one of these conditions is not the booking: it goes through the
 ordinary availability check, so an event that overlaps the slot is a conflict,
-and a cancelled, transparent or non-overlapping one does not block it.
+and a cancelled, declined, transparent or non-overlapping one does not block it.
 
 ### Unknown outcome
 
-`create`, `invite` and `book` share one rule. An outcome is unknown only when
-the write itself (the `POST` that creates the event or the `PATCH` that adds
-invitees) may have left the machine and the answer was lost or unusable: a
+`create`, `invite`, `book` and `respond` share one rule. An outcome is unknown
+only when the write itself (the `POST` that creates the event or the `PATCH`
+that adds invitees or records an answer) may have left the machine and the answer was lost or unusable: a
 transport error, a 5xx, or an answer that cannot be read or is too large after
 a 2xx. A 4xx is a certain refusal, and nothing was kept. An access token that is
 missing, a body that cannot be built, a read that fails before the write, or a
@@ -81,10 +125,10 @@ unknown outcome keeps what is already there and never doubles it.
 
 ### Where the operator's access rule lives
 
-The declaration of `book` (effect admin, admin level, not proposable) is proven
-by this connector's tests against the contract. The rule that keeps an agent
-from reaching `book` lives in the host, not in this repository: the tests here
-show the declaration only.
+The declarations of `book` and `respond` (effect admin, admin level, not
+proposable) are proven by this connector's tests against the contract. The rule
+that keeps an agent from reaching them lives in the host, not in this
+repository: the tests here show the declarations only.
 
 - `remind` keeps a reminder in one exposed calendar of an account, at an RFC
   3339 time. It is an effect write and proposable, like `create`: an agent may
@@ -133,7 +177,9 @@ The OAuth flow asks for two scopes, `calendar.calendarlist.readonly`, which only
 lists the calendars, and `calendar.events`, which reads the events and writes
 them. The full `calendar` scope is never asked. The access token travels only
 in the `Authorization` header. Redirects are refused and each answer is read up to
-4 MiB. Titles are cleaned of control characters and capped at 200 characters.
+4 MiB. Titles, locations and
+organizers are cleaned of control characters and line separators, and capped at
+200 characters.
 The OAuth client ID is a required setting of the instance, never a value built
 into the connector.
 
