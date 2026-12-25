@@ -11,7 +11,10 @@ func TestNormalizeSubjectIgnoresReplyPrefixesCaseAndSpacing(t *testing.T) {
 		"RE: TR: fwd:   Point budget": "point budget",
 		"Fw: point budget":            "point budget",
 		"Tr: Point Budget":            "point budget",
+		"RE : Point budget":           "point budget",
+		"TR : RE : Point budget":      "point budget",
 		"Point budget":                "point budget",
+		"Point: budget":               "point: budget",
 		"Repas Re: budget":            "repas re: budget",
 	}
 	for subject, want := range cases {
