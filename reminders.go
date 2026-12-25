@@ -285,3 +285,20 @@ func reminderParam() contracts.OperationParam {
 func atParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramAt, Help: "calendar.param.at", Role: contracts.ParamValue, Required: true}
 }
+
+func reminderOperations(reminders *reminderLedger) []contracts.Operation[*service] {
+	return []contracts.Operation[*service]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRemind, Help: "calendar.op.remind", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
+		}, messaged(reminders.remember)).WithText(remindText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationReminders, Help: "calendar.op.reminders", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{accountParam()},
+		}, messaged(reminders.listed)).WithText(remindersText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationUnremind, Help: "calendar.op.unremind", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), reminderParam()},
+		}, messaged(reminders.forget)).WithText(unremindText),
+	}
+}
