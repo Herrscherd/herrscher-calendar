@@ -390,10 +390,7 @@ func attendeeAddresses(raws []json.RawMessage) []string {
 	var addresses []string
 	for _, raw := range raws {
 		attendee, err := decodeAttendee(raw)
-		if err != nil {
-			continue
-		}
-		if attendee.Email != "" {
+		if err == nil && validEmail(attendee.Email) {
 			addresses = append(addresses, attendee.Email)
 		}
 	}

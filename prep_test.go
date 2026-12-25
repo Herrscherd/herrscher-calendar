@@ -216,6 +216,8 @@ func TestAMailBetweenTheOperatorAndAnAttendeeIsCountedInTheNotice(t *testing.T) 
 	meeting.Attendees = []json.RawMessage{
 		json.RawMessage(`{"email":"op@example.test","self":true,"organizer":true,"responseStatus":"accepted"}`),
 		json.RawMessage(`{"email":["unreadable"]}`),
+		json.RawMessage(`{"email":"salle de réunion"}`),
+		json.RawMessage(`{"responseStatus":"accepted"}`),
 		json.RawMessage(`{"email":"ana@example.test","optional":true,"responseStatus":"needsAction"}`),
 	}
 	calendar.set(meeting)
@@ -230,7 +232,7 @@ func TestAMailBetweenTheOperatorAndAnAttendeeIsCountedInTheNotice(t *testing.T) 
 		t.Fatalf("notices = %+v, want one notice counting one mail", notices)
 	}
 	if got := strings.Join(gmail.queries[0].Participants, " "); got != "op@example.test ana@example.test" {
-		t.Fatalf("participants = %q, want the readable attendees", got)
+		t.Fatalf("participants = %q, want the attendees that have an address", got)
 	}
 }
 
