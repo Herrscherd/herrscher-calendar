@@ -304,15 +304,15 @@ func TestInviteAcceptsFiftyAddressesAndRefusesFiftyOne(t *testing.T) {
 		}
 		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
-	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(maxInvitees))
+	result, err := service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(50))
 	if err != nil {
 		t.Fatalf("fifty addresses refused: %v", err)
 	}
-	if len(result.Invitees) != maxInvitees {
-		t.Fatalf("invitees = %d, want %d", len(result.Invitees), maxInvitees)
+	if len(result.Invitees) != 50 {
+		t.Fatalf("invitees = %d, want 50", len(result.Invitees))
 	}
 	calls = nil
-	_, err = service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(maxInvitees+1))
+	_, err = service.inviteAttendees(context.Background(), primaryCalendar, "ev1", addresses(51))
 	if !errors.Is(err, ErrInviteeInvalid) {
 		t.Fatalf("fifty-one addresses: err = %v, want ErrInviteeInvalid", err)
 	}
