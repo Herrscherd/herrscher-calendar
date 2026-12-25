@@ -143,8 +143,8 @@ func TestLinkedMailsAskTheDeclaredInstanceAndKeepOnlyRelatedMail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
-	if len(gmail.queries) != 1 || gmail.queries[0].Subject != "Point budget" || gmail.queries[0].Limit != maxLinkedMails {
-		t.Fatalf("queries = %+v, want one search on the title with the linked mail limit", gmail.queries)
+	if len(gmail.queries) != 1 || gmail.queries[0].Subject != "Point budget" || gmail.queries[0].Limit != mailapi.MaxMailSearchResults {
+		t.Fatalf("queries = %+v, want one search on the title with the largest limit", gmail.queries)
 	}
 	if got := strings.Join(gmail.queries[0].Participants, " "); got != "ana@example.test op@example.test" {
 		t.Fatalf("participants = %q, want the attendees of the meeting", got)
@@ -214,8 +214,8 @@ func TestAMailBetweenTheOperatorAndAnAttendeeIsCountedInTheNotice(t *testing.T) 
 	meetingAt := now.Add(20 * time.Minute)
 	meeting := timedMeeting("m1", "Point budget", meetingAt)
 	meeting.Attendees = []json.RawMessage{
-		json.RawMessage(`{"email":["unreadable"]}`),
 		json.RawMessage(`{"email":"op@example.test","self":true,"organizer":true,"responseStatus":"accepted"}`),
+		json.RawMessage(`{"email":["unreadable"]}`),
 		json.RawMessage(`{"email":"ana@example.test","optional":true,"responseStatus":"needsAction"}`),
 	}
 	calendar.set(meeting)
