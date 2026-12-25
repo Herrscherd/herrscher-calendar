@@ -4,10 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -52,53 +49,11 @@ type reminderLedger struct {
 }
 
 func (l *reminderLedger) load(state string) ([]reminder, error) {
-	raw, err := readInRoot(state, remindersName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var reminders []reminder
-	if err := json.Unmarshal(raw, &reminders); err != nil {
-		return nil, err
-	}
-	return reminders, nil
+	return loadLedger[[]reminder](state, remindersName)
 }
 
 func (l *reminderLedger) save(state string, reminders []reminder) error {
-	raw, err := json.Marshal(reminders)
-	if err != nil {
-		return err
-	}
-	directory, err := os.OpenRoot(state)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ErrNoStateDir
-	}
-	if err != nil {
-		return err
-	}
-	return errors.Join(writeInRoot(directory, remindersName, raw), directory.Close())
-}
-
-func writeInRoot(directory *os.Root, name string, raw []byte) error {
-	suffix, err := newReminderID()
-	if err != nil {
-		return err
-	}
-	temp := name + "." + suffix + ".tmp"
-	file, err := directory.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateFileMode)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.Write(raw)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return errors.Join(err, directory.Remove(temp))
-	}
-	if err := directory.Rename(temp, name); err != nil {
-		return errors.Join(err, directory.Remove(temp))
-	}
-	return nil
+	return saveLedger(state, remindersName, reminders)
 }
 
 func (l *reminderLedger) add(account *service, calendar, title string, moment time.Time) (reminder, error) {
