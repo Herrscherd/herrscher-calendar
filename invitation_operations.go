@@ -25,7 +25,7 @@ func invitationOperations() []contracts.Operation[*service] {
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 				emailsParam(),
 			},
-			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
+			Occupations: occupationsFromTo(),
 		}, messaged(writing(bookCall))),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationInvitation, Help: "calendar.op.invitation", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,

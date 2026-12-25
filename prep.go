@@ -2,10 +2,7 @@ package calendar
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -442,31 +439,9 @@ func appendBounded(items []string, item string, limit int) []string {
 }
 
 func (p *prepper) load(state string) (prepLedgerDocument, error) {
-	raw, err := readInRoot(state, prepLedgerName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return prepLedgerDocument{}, nil
-	}
-	if err != nil {
-		return prepLedgerDocument{}, err
-	}
-	var ledger prepLedgerDocument
-	if err := json.Unmarshal(raw, &ledger); err != nil {
-		return prepLedgerDocument{}, err
-	}
-	return ledger, nil
+	return loadLedger[prepLedgerDocument](state, prepLedgerName)
 }
 
 func (p *prepper) save(state string, ledger prepLedgerDocument) error {
-	raw, err := json.Marshal(ledger)
-	if err != nil {
-		return err
-	}
-	directory, err := os.OpenRoot(state)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ErrNoStateDir
-	}
-	if err != nil {
-		return err
-	}
-	return errors.Join(writeInRoot(directory, prepLedgerName, raw), directory.Close())
+	return saveLedger(state, prepLedgerName, ledger)
 }

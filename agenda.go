@@ -20,7 +20,7 @@ func agendaOperations(reminders *reminderLedger) []contracts.Operation[*service]
 				accountParam(), fromParam(), toParam(), zoneParam(),
 			},
 			MaxDataBytes: maxEventsBytes,
-			Occupations:  &contracts.OccupationWindow{From: paramFrom, To: paramTo},
+			Occupations:  occupationsFromTo(),
 		}, messaged(listEvents(reminders))).WithText(eventsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationFree, Help: "calendar.op.free", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
@@ -28,16 +28,20 @@ func agendaOperations(reminders *reminderLedger) []contracts.Operation[*service]
 				accountParam(), fromParam(), toParam(), zoneParam(),
 				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
 			},
-			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
+			Occupations: occupationsFromTo(),
 		}, messaged(freeSlots(reminders))).WithText(freeText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCreate, Help: "calendar.op.create", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
 			Params: []contracts.OperationParam{
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
-			Occupations: &contracts.OccupationWindow{From: paramFrom, To: paramTo},
+			Occupations: occupationsFromTo(),
 		}, messaged(writing(createEventCall))).WithText(createText),
 	}
+}
+
+func occupationsFromTo() *contracts.OccupationWindow {
+	return &contracts.OccupationWindow{From: paramFrom, To: paramTo}
 }
 
 func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {

@@ -17,10 +17,8 @@ import (
 const (
 	syncEvery        = 15 * time.Minute
 	maxSyncedEvents  = 500
-	stateDirMode     = 0o700
 	snapshotName     = "snapshot.json"
 	generationSuffix = ".generation"
-	stateFileMode    = 0o600
 	syncTimeout      = 30 * time.Second
 	staleAfter       = 2 * syncEvery
 )
@@ -55,7 +53,7 @@ func (s *syncer) forget(_ context.Context, config contracts.ConnectorConfig) err
 	if err != nil {
 		return err
 	}
-	err = writeFileAtomically(config.Dir, generationName(config.Instance), []byte(strconv.FormatUint(generation+1, 10)))
+	err = writeStateFileMakingDir(config.Dir, generationName(config.Instance), []byte(strconv.FormatUint(generation+1, 10)))
 	if err != nil {
 		return err
 	}
@@ -166,7 +164,7 @@ func (snap snapshot) within(win window) ([]calendarEvent, error) {
 }
 
 func readSnapshotFile(root string) (snapshot, error) {
-	raw, err := readInRoot(root, snapshotName)
+	raw, err := readStateFile(root, snapshotName)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -176,7 +174,7 @@ func readSnapshotFile(root string) (snapshot, error) {
 }
 
 func readGeneration(dir string, instance contracts.ConnectorName) (uint64, error) {
-	raw, err := readInRoot(dir, generationName(instance))
+	raw, err := readStateFile(dir, generationName(instance))
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -186,39 +184,12 @@ func readGeneration(dir string, instance contracts.ConnectorName) (uint64, error
 	return strconv.ParseUint(string(raw), 10, 64)
 }
 
-func readInRoot(root, name string) ([]byte, error) {
-	directory, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	raw, readErr := directory.ReadFile(name)
-	return raw, errors.Join(readErr, directory.Close())
-}
-
 func writeSnapshot(root string, snap snapshot) error {
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomically(root, snapshotName, raw)
-}
-
-func writeFileAtomically(root, name string, raw []byte) error {
-	if mkdirErr := os.MkdirAll(root, stateDirMode); mkdirErr != nil {
-		return mkdirErr
-	}
-	temp, createErr := os.CreateTemp(root, "state-*.tmp")
-	if createErr != nil {
-		return createErr
-	}
-	_, writeErr := temp.Write(raw)
-	if err := errors.Join(writeErr, temp.Close()); err != nil {
-		return errors.Join(err, os.Remove(temp.Name()))
-	}
-	if renameErr := os.Rename(temp.Name(), filepath.Join(root, name)); renameErr != nil {
-		return errors.Join(renameErr, os.Remove(temp.Name()))
-	}
-	return nil
+	return writeStateFileMakingDir(root, snapshotName, raw)
 }
 
 func exists(path string) (bool, error) {
