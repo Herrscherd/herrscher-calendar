@@ -350,10 +350,7 @@ func convertEvent(raw rawEvent, zone *time.Location) (calendarEvent, error) {
 	if err != nil {
 		return calendarEvent{}, err
 	}
-	self, err := ownAttendee(raw.Event.Attendees)
-	if err != nil {
-		return calendarEvent{}, err
-	}
+	self := ownAttendee(raw.Event.Attendees)
 	return calendarEvent{
 		Calendar:         raw.Calendar,
 		ID:               raw.Event.ID,

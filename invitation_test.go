@@ -109,6 +109,19 @@ func TestInvitationWithoutAnOverlapHasNoConflict(t *testing.T) {
 	}
 }
 
+func TestAnUnreadableAttendeeDoesNotPreventAnswering(t *testing.T) {
+	listing := strings.Replace(invitationJSON, `"attendees":[`, `"attendees":[{"email":["unreadable"]},`, 1)
+	service, calls := invitationCalendar(t, listing, func(writer http.ResponseWriter, _ *http.Request) { reply(t, writer, `{}`) })
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
+	if err != nil || view.Response != "needsAction" {
+		t.Fatalf("view = %+v, %v, want the answer of the account", view, err)
+	}
+	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, paris(t, 27, 0, 0))
+	if err != nil || !result.Changed || len(patchesOf(*calls)) != 1 {
+		t.Fatalf("result = %+v, %v with %d patches, want the answer written", result, err, len(patchesOf(*calls)))
+	}
+}
+
 func TestInvitationRefusesAnUnknownOrMalformedUID(t *testing.T) {
 	service, _ := invitationCalendar(t, "", noWrite(t))
 	if _, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now()); !errors.Is(err, ErrInvitationNotFound) {

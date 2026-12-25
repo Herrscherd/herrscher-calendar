@@ -31,6 +31,8 @@ Each meeting is announced once: its identifier is kept in the connector's local 
 
 Reminders, withdrawals and meetings do not hold each other back. When a mail search fails, only the notice of its meeting waits for the next round; the failure is reported to the host with the other notices. When Google Calendar cannot be read, the reminders are still announced.
 
+An attendee of an event that cannot be read is ignored: the event, its invitation and the answer of the account remain available. The operation `invite` still refuses an event with an unreadable attendee, because it writes the whole list back.
+
 ## Known limits
 
 - The mail search names at most the first 50 attendees of a meeting, so a mail exchanged only between later attendees is not found.

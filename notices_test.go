@@ -102,3 +102,16 @@ func TestAFailureOfOneSourceKeepsTheNoticesOfTheOther(t *testing.T) {
 		t.Fatalf("notices with an unreadable reminder file = %+v, %v, want the meeting and the failure", prepared, err)
 	}
 }
+
+func TestAnUnreadableAttendeeDoesNotHideTheMeeting(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	meeting := timedMeeting("m1", "Point budget", now.Add(20*time.Minute))
+	meeting.Attendees = []json.RawMessage{json.RawMessage(`{"email":["unreadable"]}`), json.RawMessage(`{"email":"ana@example.test"}`)}
+	calendar.set(meeting)
+	config.Settings.Settings = map[string]string{settingMailInstances: "gmail"}
+	config.Peers = &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
+	if notices := mustDue(t, prep, config); len(notices) != 1 {
+		t.Fatalf("notices = %+v, want the meeting announced", notices)
+	}
+}
