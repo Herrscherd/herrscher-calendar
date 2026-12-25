@@ -101,6 +101,47 @@ func TestAFailureOfOneSourceKeepsTheNoticesOfTheOther(t *testing.T) {
 	if err == nil || len(prepared) != 1 || prepared[0].ID != both[1].ID {
 		t.Fatalf("notices with an unreadable reminder file = %+v, %v, want the meeting and the failure", prepared, err)
 	}
+	if acknowledgeErr := acknowledgeBoth(reminders, prep)(t.Context(), config, nil, noticeIDs(prepared)); acknowledgeErr != nil {
+		t.Fatalf("acknowledge the meeting beside an unreadable reminder file: %v", acknowledgeErr)
+	}
+	if again, againErr := notify(t.Context(), config, tokenSecrets(t)); againErr == nil || len(again) != 0 {
+		t.Fatalf("notices after the acknowledgement = %+v, %v, want the meeting announced once and the failure", again, againErr)
+	}
+}
+
+func TestARefusedReminderAcknowledgementLeavesTheMeetingsUntouched(t *testing.T) {
+	now := time.Now()
+	prep, calendar, _, config := newPrepRig(t, now)
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(20*time.Minute)))
+	if err := os.WriteFile(filepath.Join(instanceDir(config.Dir, config.Instance), remindersName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	announced := mustDue(t, prep, config)
+	if err := acknowledgeBoth(&reminderLedger{}, prep)(t.Context(), config, nil, append(noticeIDs(announced), "reminder")); err == nil {
+		t.Fatal("acknowledging a reminder in an unreadable file succeeded, want its failure")
+	}
+	if again := mustDue(t, prep, config); !slices.Equal(noticeIDs(again), noticeIDs(announced)) || len(again) != 1 || again[0].Withdraw {
+		t.Fatalf("notices after the refusal = %+v, want the same meeting, since the host sends every identifier again", again)
+	}
+}
+
+func TestAFailedSearchDoesNotForgetAnAcknowledgedAbsence(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	calendar.set(meetingWithAna("m1", "Point budget", now.Add(20*time.Minute)))
+	config.Settings.Settings = map[string]string{settingMailInstances: "gmail"}
+	if err := prep.acknowledge(t.Context(), config, nil, []string{absentPrefix + "gmail"}); err != nil {
+		t.Fatalf("acknowledge: %v", err)
+	}
+	failing := &mailPeer{failures: map[string]error{"Point budget": errMailDown}}
+	config.Peers = &peerTable{peers: map[string]any{"gmail": failing}}
+	if notices, err := prep.due(t.Context(), config, tokenSecrets(t)); !errors.Is(err, errMailDown) || len(notices) != 0 {
+		t.Fatalf("notices = %+v, %v, want only the failed search", notices, err)
+	}
+	config.Peers = &peerTable{peers: make(map[string]any)}
+	if notices := mustDue(t, prep, config); slices.Contains(noticeIDs(notices), absentPrefix+"gmail") {
+		t.Fatalf("notices = %+v, want the acknowledged absence kept quiet", notices)
+	}
 }
 
 func TestAnUnreadableAttendeeDoesNotHideTheMeeting(t *testing.T) {

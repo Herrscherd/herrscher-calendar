@@ -108,7 +108,8 @@ func notifyBoth(reminders *reminderLedger, prep *prepper) func(context.Context, 
 
 func acknowledgeBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets, []string) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets, ids []string) error {
-		if err := reminders.acknowledge(ctx, config, secrets, ids); err != nil {
+		reminded := slices.DeleteFunc(slices.Clone(ids), isPrepNotice)
+		if err := reminders.acknowledge(ctx, config, secrets, reminded); err != nil {
 			return err
 		}
 		return prep.acknowledge(ctx, config, secrets, ids)

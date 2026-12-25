@@ -317,6 +317,10 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 	})
 }
 
+func isPrepNotice(noticeID string) bool {
+	return strings.HasPrefix(noticeID, prepPrefix) || strings.HasPrefix(noticeID, absentPrefix)
+}
+
 func (l *prepLedgerDocument) acknowledgeMeeting(key string) {
 	if slices.Contains(l.Live, key) {
 		l.Live = slices.DeleteFunc(l.Live, func(item string) bool { return item == key })
