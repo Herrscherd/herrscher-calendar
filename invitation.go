@@ -394,11 +394,19 @@ type selfAttendee struct {
 	found    bool
 }
 
+func decodeAttendee(raw json.RawMessage) (googleAttendee, error) {
+	var attendee googleAttendee
+	if err := json.Unmarshal(raw, &attendee); err != nil {
+		return googleAttendee{}, ErrResponseInvalid
+	}
+	return attendee, nil
+}
+
 func ownAttendee(raws []json.RawMessage) (selfAttendee, error) {
 	for index := range raws {
-		var attendee googleAttendee
-		if err := json.Unmarshal(raws[index], &attendee); err != nil {
-			return selfAttendee{}, ErrResponseInvalid
+		attendee, err := decodeAttendee(raws[index])
+		if err != nil {
+			return selfAttendee{}, err
 		}
 		if attendee.Self {
 			return selfAttendee{attendee: attendee, raw: raws[index], found: true}, nil

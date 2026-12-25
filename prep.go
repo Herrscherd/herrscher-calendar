@@ -23,6 +23,7 @@ const (
 	defaultPrepMinutes   = 30
 	maxPrepMinutes       = 720
 	maxLinkedMails       = 10
+	maxSearchedAttendees = 50
 	maxPreparedEvents    = 500
 	prepLedgerName       = "prep.json"
 	prepRefresh          = 10 * time.Minute
@@ -35,7 +36,6 @@ const (
 	placeholderCalendar  = "Calendar"
 	placeholderMail      = "Mail"
 	placeholderMails     = "Mails"
-	attendeeEmailField   = "email"
 )
 
 // ErrPrepMinutes reports a prep_minutes setting that is not a whole number of minutes between 1 and 720.
@@ -210,7 +210,11 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		if slices.Contains(ledger.Prepared, key) {
 			continue
 		}
-		answer, err := linkedMails(ctx, config, event, attendeeAddresses(raws[index].Event.Attendees))
+		attendees, err := attendeeAddresses(raws[index].Event.Attendees)
+		if err != nil {
+			return dueRound{}, err
+		}
+		answer, err := linkedMails(ctx, config, event, attendees)
 		if err != nil {
 			return dueRound{}, err
 		}
@@ -317,10 +321,16 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 	if err != nil {
 		return linkedAnswer{}, err
 	}
-	if len(instances) == 0 || config.Peers == nil {
+	if len(instances) == 0 || len(attendees) == 0 || config.Peers == nil {
 		return linkedAnswer{}, nil
 	}
-	query := mailapi.MailSearchQuery{Subject: event.Title, From: event.Start.Add(-relatedMailWindow), To: event.Start, Limit: maxLinkedMails}
+	query := mailapi.MailSearchQuery{
+		Participants: attendees[:min(len(attendees), maxSearchedAttendees)],
+		Subject:      event.Title,
+		From:         event.Start.Add(-relatedMailWindow),
+		To:           event.Start,
+		Limit:        maxLinkedMails,
+	}
 	var batches [][]mailapi.MailMetadata
 	var absent []string
 	for _, instance := range instances {
@@ -380,18 +390,18 @@ func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, 
 	return notices
 }
 
-func attendeeAddresses(raws []json.RawMessage) []string {
+func attendeeAddresses(raws []json.RawMessage) ([]string, error) {
 	var addresses []string
 	for _, raw := range raws {
-		var attendee map[string]string
-		if err := json.Unmarshal(raw, &attendee); err != nil {
-			continue
+		attendee, err := decodeAttendee(raw)
+		if err != nil {
+			return nil, err
 		}
-		if address := attendee[attendeeEmailField]; address != "" {
-			addresses = append(addresses, address)
+		if attendee.Email != "" {
+			addresses = append(addresses, attendee.Email)
 		}
 	}
-	return addresses
+	return addresses, nil
 }
 
 func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
