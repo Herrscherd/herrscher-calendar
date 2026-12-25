@@ -83,6 +83,15 @@ linters:
               desc: "deprecated, use io and os"
             - pkg: log$
               desc: "log/slog with structured fields, see go-book concurrency.md"
+        connectors:
+          list-mode: lax
+          allow:
+            - github.com/Herrscherd/herrscher-calendar
+            - github.com/Herrscherd/herrscher-contracts
+            - github.com/Herrscherd/herrscher-mail/mailapi
+          deny:
+            - pkg: github.com/Herrscherd/
+              desc: "a connector never imports another connector, only the contract module it publishes"
     errcheck:
       check-type-assertions: true
       check-blank: true

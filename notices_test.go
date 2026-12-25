@@ -47,7 +47,7 @@ func TestAFailedMailSearchHoldsBackOnlyItsOwnMeeting(t *testing.T) {
 	clock.now = now.Add(prepRefresh)
 	startsAt := now.Add(30 * time.Minute)
 	calendar.set(meetingWithAna("failing", "Recherche en panne", startsAt), meetingWithAna("ready", "Point budget", startsAt))
-	gmail.failures = map[string]error{"Recherche en panne": errMailDown}
+	gmail.failures = map[string]error{"recherche en panne": errMailDown}
 	notices, err := prep.due(t.Context(), config, tokenSecrets(t))
 	if !errors.Is(err, errMailDown) {
 		t.Fatalf("err = %v, want the failed search reported", err)
@@ -133,7 +133,7 @@ func TestAFailedSearchDoesNotForgetAnAcknowledgedAbsence(t *testing.T) {
 	if err := prep.acknowledge(t.Context(), config, nil, []string{absentPrefix + "gmail"}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
-	failing := &mailPeer{failures: map[string]error{"Point budget": errMailDown}}
+	failing := &mailPeer{failures: map[string]error{"point budget": errMailDown}}
 	config.Peers = &peerTable{peers: map[string]any{"gmail": failing}}
 	if notices, err := prep.due(t.Context(), config, tokenSecrets(t)); !errors.Is(err, errMailDown) || len(notices) != 0 {
 		t.Fatalf("notices = %+v, %v, want only the failed search", notices, err)

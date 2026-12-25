@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/Herrscherd/herrscher-contracts v0.127.0
-	github.com/Herrscherd/herrscher-mail v0.2.1-0.20261209012659-88b9738dd3a3
+	github.com/Herrscherd/herrscher-mail/mailapi v0.1.0
 )
 
 require (

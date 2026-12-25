@@ -8,7 +8,6 @@ import (
 const relatedMailWindow = 14 * 24 * time.Hour
 
 type mailSummary struct {
-	Thread       string
 	Subject      string
 	Participants []string
 	Date         time.Time
