@@ -151,16 +151,6 @@ func TestPreparationIsNotRepostedOnceAcknowledged(t *testing.T) {
 	}
 }
 
-func TestPreparedEventsAreBoundedInTheLedger(t *testing.T) {
-	var items []string
-	for range maxPreparedEvents + 5 {
-		items = appendBounded(items, "k", maxPreparedEvents)
-	}
-	if len(items) != maxPreparedEvents {
-		t.Fatalf("ledger kept %d events, want %d", len(items), maxPreparedEvents)
-	}
-}
-
 type fakeCalendar struct {
 	mu     sync.Mutex
 	events []googleEvent
@@ -395,9 +385,9 @@ func TestUnlinkRemovesOnlyTheNamedSessionOfItsMeeting(t *testing.T) {
 	if _, err := prep.unlink(t.Context(), account, linkCall(first, "revue")); err != nil {
 		t.Fatalf("unlink: %v", err)
 	}
-	ledger, err := prep.snapshot(account.state)
+	ledger, err := prep.load(account.state)
 	if err != nil {
-		t.Fatalf("snapshot: %v", err)
+		t.Fatalf("load: %v", err)
 	}
 	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m1"}); len(got) != 0 {
 		t.Fatalf("sessions of the unlinked meeting = %v, want none", got)

@@ -17,7 +17,7 @@ Every minute the connector looks at the meetings starting within `prep_minutes`.
 
 Google Calendar is not queried every minute. The connector keeps the events of the window from now to `prep_minutes` plus 10 minutes, and refreshes it at most every 10 minutes. Preparation decisions are made from that cache, so a change in Google Calendar reaches the operator within 10 minutes.
 
-When a meeting moves or is cancelled before its notice is acknowledged, the notice already posted is withdrawn (`withdraw` on the operator notice, the message is removed from the chat). A withdrawal that finds the message already gone counts as done. A moved meeting then gets a new notice at its new start if it is still inside the lead window. A withdrawal is kept until the operator acknowledges it, so it is never posted twice.
+When a meeting moves or is cancelled before its notice is acknowledged, the notice already posted is withdrawn (`withdraw` on the operator notice, the message is removed from the chat). A withdrawal that finds the message already gone counts as done. A moved meeting then gets a new notice at its new start if it is still inside the lead window. A withdrawal is returned until the host acknowledges it, even when the meeting comes back meanwhile: the meeting is then announced again after that acknowledgement.
 
 A mail is linked to a meeting when all of these hold:
 
@@ -27,7 +27,7 @@ A mail is linked to a meeting when all of these hold:
 
 The calendar asks the host, through its peer resolver, only for the instances listed in `mail_instances`. The host refuses any other name, and with no instance listed no search is made. The search names the addresses of the attendees, so a meeting without attendees searches no mail, and neither does a meeting whose title holds only reply and forward prefixes. An attendee whose address is missing or malformed is left out of the search. Each instance answers with the metadata searcher of the `mailapi` module, the contract the mail connector publishes and the only part of it this repository imports, and the 10 most recent linked mails are kept for each meeting.
 
-Each meeting is announced once: its identifier is kept in the connector's local ledger (`prep.json`, in the instance state directory) until the operator acknowledges the notice.
+Each meeting is announced once: when the host acknowledges the notice, its identifier enters the connector's local ledger (`prep.json`, in the instance state directory), where it stays until the meeting starts or its withdrawal is acknowledged. Acknowledging the same announcement again changes nothing.
 
 Reminders, withdrawals and meetings do not hold each other back. When a mail search fails, only the notice of its meeting waits for the next round; the failure is reported to the host with the other notices. When Google Calendar cannot be read, the reminders are still announced.
 
