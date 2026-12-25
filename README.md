@@ -199,6 +199,8 @@ kept as Google sent them, the all day events as civil dates. Each read converts 
 request, so a snapshot answer and a live answer for the same window are the same.
 The copy keeps at most 500 events; a longer window is stored incomplete and is
 never used. The sync writes atomically, with mode 0600 in a 0700 directory.
+Windows does not keep these modes: there the directory has the access rights of
+the one that holds it.
 
 `Forget` removes the instance directory and advances a generation counter kept
 next to it. The host does not forget an instance while its sync runs, and does

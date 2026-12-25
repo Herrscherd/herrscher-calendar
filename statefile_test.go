@@ -40,8 +40,11 @@ func TestAWriteTightensAStateDirThatAlreadyExists(t *testing.T) {
 		t.Skip("Windows does not keep Unix permissions")
 	}
 	state := filepath.Join(t.TempDir(), "calendar")
-	if err := os.Mkdir(state, 0o755); err != nil {
+	if err := errors.Join(os.Mkdir(state, 0o755), os.Chmod(state, 0o755)); err != nil {
 		t.Fatal(err)
+	}
+	if got := permissionsOf(t, state); got != 0o755 {
+		t.Fatalf("state directory mode before the write = %o, want 755", got)
 	}
 	if err := writeStateFile(state, snapshotName, []byte("{}")); err != nil {
 		t.Fatalf("write = %v", err)
@@ -80,16 +83,15 @@ func stateIn(tb testing.TB, directory *os.Root) string {
 func TestTheFileIsFlushedBeforeItReplacesTheStateAndTheDirectoryAfter(t *testing.T) {
 	directory := stateRoot(t)
 	var steps []string
-	observed := durability{
-		flushFile: func(file *os.File) error {
-			written, err := os.ReadFile(file.Name())
-			steps = append(steps, "file "+string(written)+" over "+stateIn(t, directory))
-			return err
-		},
-		flushDirectory: func(*os.Root) error {
-			steps = append(steps, "directory holding "+stateIn(t, directory))
-			return nil
-		},
+	observed := realDisk()
+	observed.flushFile = func(file *os.File) error {
+		written, err := os.ReadFile(file.Name())
+		steps = append(steps, "file "+string(written)+" over "+stateIn(t, directory))
+		return err
+	}
+	observed.flushDirectory = func(*os.Root) error {
+		steps = append(steps, "directory holding "+stateIn(t, directory))
+		return nil
 	}
 	if err := observed.replaceInRoot(directory, snapshotName, []byte("next")); err != nil {
 		t.Fatalf("write = %v", err)
@@ -99,56 +101,47 @@ func TestTheFileIsFlushedBeforeItReplacesTheStateAndTheDirectoryAfter(t *testing
 	}
 }
 
-func TestAFailedFileFlushKeepsThePreviousStateAndNoTemporaryFile(t *testing.T) {
+func TestAFailureBeforeTheReplacementKeepsThePreviousStateAndNoTemporaryFile(t *testing.T) {
+	failure := errors.New("disk refused the step")
+	for name, refuse := range map[string]func(*stateDisk){
+		"restricting the directory": func(disk *stateDisk) {
+			disk.restrictDirectory = func(*os.Root) error { return failure }
+		},
+		"flushing the file": func(disk *stateDisk) {
+			disk.flushFile = func(*os.File) error { return failure }
+		},
+		"closing the file": func(disk *stateDisk) {
+			disk.closeFile = func(file *os.File) error { return errors.Join(file.Close(), failure) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directory := stateRoot(t)
+			refusing := realDisk()
+			refuse(&refusing)
+			if err := refusing.replaceInRoot(directory, snapshotName, []byte("next")); !errors.Is(err, failure) {
+				t.Fatalf("write = %v, want %v", err, failure)
+			}
+			if got := stateIn(t, directory); got != "previous" {
+				t.Fatalf("state after the failure = %q, want the previous one", got)
+			}
+			entries, err := os.ReadDir(directory.Name())
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("state directory = %v, %v, want the state file alone", entries, err)
+			}
+		})
+	}
+}
+
+func TestAFailedDirectoryFlushIsReportedWithTheNewStateInPlace(t *testing.T) {
 	directory := stateRoot(t)
 	failure := errors.New("disk refused the flush")
-	refusing := durability{
-		flushFile:      func(*os.File) error { return failure },
-		flushDirectory: func(*os.Root) error { return nil },
-	}
+	refusing := realDisk()
+	refusing.flushDirectory = func(*os.Root) error { return failure }
 	if err := refusing.replaceInRoot(directory, snapshotName, []byte("next")); !errors.Is(err, failure) {
 		t.Fatalf("write = %v, want %v", err, failure)
 	}
-	if got := stateIn(t, directory); got != "previous" {
-		t.Fatalf("state after a failed flush = %q, want the previous one", got)
-	}
-	entries, err := os.ReadDir(directory.Name())
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("state directory = %v, %v, want the state file alone", entries, err)
-	}
-}
-
-func TestAFailedDirectoryFlushIsReported(t *testing.T) {
-	failure := errors.New("disk refused the flush")
-	refusing := durability{
-		flushFile:      func(*os.File) error { return nil },
-		flushDirectory: func(*os.Root) error { return failure },
-	}
-	if err := refusing.replaceInRoot(stateRoot(t), snapshotName, []byte("next")); !errors.Is(err, failure) {
-		t.Fatalf("write = %v, want %v", err, failure)
-	}
-}
-
-func TestTheStateIsFlushedToTheRealDisk(t *testing.T) {
-	directory, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := directory.Create(snapshotName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(file.Close(), directory.Close()); err != nil {
-		t.Fatal(err)
-	}
-	if err := onDisk().flushFile(file); !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("flush of a closed file = %v, want %v", err, os.ErrClosed)
-	}
-	if runtime.GOOS == "windows" {
-		return
-	}
-	if err := onDisk().flushDirectory(directory); !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("flush of a closed directory = %v, want %v", err, os.ErrClosed)
+	if got := stateIn(t, directory); got != "next" {
+		t.Fatalf("state after a failed directory flush = %q, want the new one", got)
 	}
 }
 

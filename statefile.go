@@ -14,13 +14,24 @@ const (
 	stateFileMode = 0o600
 )
 
-type durability struct {
-	flushFile      func(*os.File) error
-	flushDirectory func(*os.Root) error
+type stateDisk struct {
+	restrictDirectory func(*os.Root) error
+	flushFile         func(*os.File) error
+	closeFile         func(*os.File) error
+	flushDirectory    func(*os.Root) error
 }
 
-func onDisk() durability {
-	return durability{flushFile: (*os.File).Sync, flushDirectory: syncDirectory}
+func realDisk() stateDisk {
+	return stateDisk{
+		restrictDirectory: restrictToOwner,
+		flushFile:         (*os.File).Sync,
+		closeFile:         (*os.File).Close,
+		flushDirectory:    syncDirectory,
+	}
+}
+
+func restrictToOwner(directory *os.Root) error {
+	return directory.Chmod(".", stateDirMode)
 }
 
 func syncDirectory(directory *os.Root) error {
@@ -51,10 +62,7 @@ func writeStateFile(state, name string, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := directory.Chmod(".", stateDirMode); err != nil {
-		return errors.Join(err, directory.Close())
-	}
-	return errors.Join(onDisk().replaceInRoot(directory, name, raw), directory.Close())
+	return errors.Join(realDisk().replaceInRoot(directory, name, raw), directory.Close())
 }
 
 func writeStateFileMakingDir(state, name string, raw []byte) error {
@@ -64,7 +72,10 @@ func writeStateFileMakingDir(state, name string, raw []byte) error {
 	return writeStateFile(state, name, raw)
 }
 
-func (d durability) replaceInRoot(directory *os.Root, name string, raw []byte) error {
+func (d stateDisk) replaceInRoot(directory *os.Root, name string, raw []byte) error {
+	if err := d.restrictDirectory(directory); err != nil {
+		return err
+	}
 	temp := name + "." + rand.Text() + ".tmp"
 	file, err := directory.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateFileMode)
 	if err != nil {
@@ -74,7 +85,7 @@ func (d durability) replaceInRoot(directory *os.Root, name string, raw []byte) e
 	if failure == nil {
 		failure = d.flushFile(file)
 	}
-	failure = errors.Join(failure, file.Close())
+	failure = errors.Join(failure, d.closeFile(file))
 	if failure == nil {
 		failure = directory.Rename(temp, name)
 	}
