@@ -39,6 +39,7 @@ var ErrLinkSession = errors.New("the session to link must be a name of letters, 
 var sessionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 type prepLedgerDocument struct {
+	Announcing  []string      `json:"announcing,omitempty"`
 	Prepared    []string      `json:"prepared,omitempty"`
 	Withdrawing []string      `json:"withdrawing,omitempty"`
 	AbsentSeen  []string      `json:"absent_seen,omitempty"`
@@ -142,8 +143,13 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	}
 	round, searchErr := dueMeetings(ctx, config, raws, events, ledger, now, lead)
 	notices = append(notices, round.notices...)
+	announceErr := p.recordAnnouncements(state, round.announced)
 	absent, absenceErr := p.absenceNotices(state, config, ledger, round)
-	return append(notices, absent...), errors.Join(searchErr, absenceErr)
+	return append(notices, absent...), errors.Join(searchErr, announceErr, absenceErr)
+}
+
+func (p *prepper) recordAnnouncements(state string, keys []string) error {
+	return p.update(state, func(ledger *prepLedgerDocument) bool { return ledger.announce(keys) })
 }
 
 func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
@@ -170,9 +176,10 @@ func convertEvents(raws []rawEvent) ([]calendarEvent, map[string]bool, error) {
 }
 
 type dueRound struct {
-	notices  []contracts.OperatorNotice
-	absent   []string
-	searched bool
+	notices   []contracts.OperatorNotice
+	announced []string
+	absent    []string
+	searched  bool
 }
 
 func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
@@ -194,6 +201,7 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		}
 		round.searched = round.searched || answer.searched
 		round.absent = append(round.absent, answer.absent...)
+		round.announced = append(round.announced, key)
 		round.notices = append(round.notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
 	}
 	return round, failures
@@ -209,26 +217,37 @@ func (p *prepper) forgetAbsence(state string) error {
 func (p *prepper) reconcile(state string, now time.Time, present map[string]bool) (prepLedgerDocument, error) {
 	var reconciled prepLedgerDocument
 	err := p.update(state, func(ledger *prepLedgerDocument) bool {
-		changed := ledger.reconcile(now, present)
+		changed := ledger.advance(now, present)
 		reconciled = *ledger
 		return changed
 	})
 	return reconciled, err
 }
 
-func (l *prepLedgerDocument) reconcile(now time.Time, present map[string]bool) bool {
-	prepared, withdrawing := len(l.Prepared), len(l.Withdrawing)
+func (l *prepLedgerDocument) advance(now time.Time, present map[string]bool) bool {
+	announcing, prepared := len(l.Announcing), len(l.Prepared)
 	started := func(key string) bool { return !startsAfter(key, now) }
-	l.Withdrawing = slices.DeleteFunc(l.Withdrawing, started)
-	changed := len(l.Withdrawing) != withdrawing
-	l.Prepared = slices.DeleteFunc(l.Prepared, started)
-	for _, key := range l.Prepared {
-		if !present[key] {
-			l.Withdrawing = append(l.Withdrawing, key)
+	absent := func(key string) bool { return !present[key] }
+	for _, list := range []*[]string{&l.Announcing, &l.Prepared} {
+		*list = slices.DeleteFunc(*list, started)
+		for _, key := range *list {
+			if absent(key) {
+				l.Withdrawing = append(l.Withdrawing, key)
+			}
+		}
+		*list = slices.DeleteFunc(*list, absent)
+	}
+	return len(l.Announcing) != announcing || len(l.Prepared) != prepared
+}
+
+func (l *prepLedgerDocument) announce(keys []string) bool {
+	announcing := len(l.Announcing)
+	for _, key := range keys {
+		if !slices.Contains(l.Announcing, key) {
+			l.Announcing = append(l.Announcing, key)
 		}
 	}
-	l.Prepared = slices.DeleteFunc(l.Prepared, func(key string) bool { return !present[key] })
-	return changed || len(l.Prepared) != prepared
+	return len(l.Announcing) != announcing
 }
 
 func (l *prepLedgerDocument) holds(key string) bool {
@@ -334,13 +353,12 @@ func prepAcknowledgement(noticeID string) (func(*prepLedgerDocument), bool) {
 }
 
 func (l *prepLedgerDocument) acknowledgeMeeting(key string) {
-	if slices.Contains(l.Withdrawing, key) {
-		l.Withdrawing = slices.DeleteFunc(l.Withdrawing, func(item string) bool { return item == key })
-		return
-	}
-	if !slices.Contains(l.Prepared, key) {
+	acknowledged := func(item string) bool { return item == key }
+	if slices.Contains(l.Announcing, key) {
 		l.Prepared = append(l.Prepared, key)
 	}
+	l.Announcing = slices.DeleteFunc(l.Announcing, acknowledged)
+	l.Withdrawing = slices.DeleteFunc(l.Withdrawing, acknowledged)
 }
 
 func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {

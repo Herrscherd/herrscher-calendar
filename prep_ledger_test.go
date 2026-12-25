@@ -1,7 +1,9 @@
 package calendar
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -78,20 +80,122 @@ func TestTheLedgerForgetsAMeetingOnlyOnceItHasStarted(t *testing.T) {
 		meeting := key(fmt.Sprintf("m%d", index), now.Add(time.Hour))
 		upcoming = append(upcoming, meeting)
 		present[meeting] = true
-		ledger.acknowledgeMeeting(meeting)
 	}
-	started := key("started", now)
-	present[started] = true
-	ledger.acknowledgeMeeting(started)
-	ledger.Withdrawing = []string{key("cancelled", now)}
+	started, unacknowledged := key("started", now), key("started-unacknowledged", now)
+	present[started], present[unacknowledged] = true, true
+	ledger.Prepared = append(slices.Clone(upcoming), started)
+	ledger.Announcing = []string{unacknowledged}
 
-	if !ledger.reconcile(now, present) {
+	if !ledger.advance(now, present) {
 		t.Fatal("dropping the started meetings left the ledger unsaved")
 	}
-	if !slices.Equal(ledger.Prepared, upcoming) || len(ledger.Withdrawing) != 0 {
-		t.Fatalf("ledger = %d prepared, %v withdrawing, want the %d upcoming meetings alone", len(ledger.Prepared), ledger.Withdrawing, len(upcoming))
+	if !slices.Equal(ledger.Prepared, upcoming) || len(ledger.Announcing) != 0 || len(ledger.Withdrawing) != 0 {
+		t.Fatalf("ledger = %d prepared, %v announcing, %v withdrawing, want the %d upcoming meetings alone", len(ledger.Prepared), ledger.Announcing, ledger.Withdrawing, len(upcoming))
 	}
-	if ledger.reconcile(now, present) {
+	if ledger.advance(now, present) {
 		t.Fatal("a round that changes nothing asks for a save")
+	}
+}
+
+func TestAWithdrawalAcknowledgedAgainDoesNotSilenceAMeetingThatComesBack(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, now)
+	meeting := timedMeeting("m1", "Point budget", now.Add(29*time.Minute))
+	calendar.set(meeting)
+	announced := mustDue(t, prep, config)
+	if len(announced) != 1 {
+		t.Fatalf("first round = %+v, want one notice", announced)
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set()
+	if ids := withdrawnIDs(mustDue(t, prep, config)); !slices.Equal(ids, []string{announced[0].ID}) {
+		t.Fatalf("withdrawn once cancelled = %v, want [%s]", ids, announced[0].ID)
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	mustAcknowledge(t, prep, config, announced[0].ID)
+
+	clock.now = now.Add(20 * time.Minute)
+	calendar.set(meeting)
+	if back := mustDue(t, prep, config); len(back) != 1 || back[0].Withdraw || back[0].ID != announced[0].ID {
+		t.Fatalf("round once the meeting is back = %+v, want it announced again", back)
+	}
+}
+
+func TestAnAnnouncementPostedButNeverAcknowledgedIsWithdrawnOnceCancelled(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, now)
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(25*time.Minute)))
+	announced := mustDue(t, prep, config)
+	if len(announced) != 1 {
+		t.Fatalf("first round = %+v, want one notice", announced)
+	}
+	clock.now = now.Add(10 * time.Minute)
+	calendar.set()
+	if ids := withdrawnIDs(mustDue(t, prep, config)); !slices.Equal(ids, []string{announced[0].ID}) {
+		t.Fatalf("withdrawn once cancelled = %v, want [%s]", ids, announced[0].ID)
+	}
+}
+
+func TestAWithdrawalIsReturnedUntilAcknowledgedEvenPastTheStart(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, clock, config := newPrepRig(t, now)
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(20*time.Minute)))
+	announced := mustDue(t, prep, config)
+	if len(announced) != 1 {
+		t.Fatalf("first round = %+v, want one notice", announced)
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	calendar.set()
+	for _, elapsed := range []time.Duration{10 * time.Minute, 30 * time.Minute} {
+		clock.now = now.Add(elapsed)
+		if ids := withdrawnIDs(mustDue(t, prep, config)); !slices.Equal(ids, []string{announced[0].ID}) {
+			t.Fatalf("withdrawn after %v = %v, want [%s]", elapsed, ids, announced[0].ID)
+		}
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	if after := mustDue(t, prep, config); len(after) != 0 {
+		t.Fatalf("round after the withdrawal is acknowledged = %+v, want nothing", after)
+	}
+}
+
+func TestAnAcknowledgementOfAMeetingNeverAnnouncedLeavesTheLedgerEmpty(t *testing.T) {
+	config := prepConfig(t, nil, nil)
+	state := instanceDir(config.Dir, config.Instance)
+	makeStateDir(t, state)
+	var prep prepper
+	mustAcknowledge(t, &prep, config, prepPrefix+prepKey(calendarEvent{Calendar: "primary", ID: "unknown", Start: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}))
+	ledger, err := prep.load(state)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(ledger.Announcing)+len(ledger.Prepared)+len(ledger.Withdrawing) != 0 {
+		t.Fatalf("ledger = %+v, want no meeting", ledger)
+	}
+}
+
+func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsSettledOnceItCan(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	state := instanceDir(config.Dir, config.Instance)
+	if err := os.RemoveAll(state); err != nil {
+		t.Fatalf("remove the state directory: %v", err)
+	}
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(25*time.Minute)))
+	announced, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if !errors.Is(err, ErrNoStateDir) || len(announced) != 1 {
+		t.Fatalf("round without a state directory = %+v, %v, want the notice and ErrNoStateDir", announced, err)
+	}
+	if err := prep.acknowledge(t.Context(), config, nil, []string{announced[0].ID}); !errors.Is(err, ErrNoStateDir) {
+		t.Fatalf("acknowledge without a state directory = %v, want ErrNoStateDir", err)
+	}
+
+	makeStateDir(t, state)
+	if again := mustDue(t, prep, config); len(again) != 1 || again[0].ID != announced[0].ID {
+		t.Fatalf("round once the directory exists = %+v, want the same notice", again)
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	if after := mustDue(t, prep, config); len(after) != 0 {
+		t.Fatalf("round after the acknowledgement = %+v, want nothing", after)
 	}
 }
