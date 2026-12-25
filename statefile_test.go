@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-func permissionsOf(t *testing.T, path string) fs.FileMode {
-	t.Helper()
+func permissionsOf(tb testing.TB, path string) fs.FileMode {
+	tb.Helper()
 	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return info.Mode().Perm()
 }
