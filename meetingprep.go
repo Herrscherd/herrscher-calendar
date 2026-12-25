@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,17 +16,14 @@ type mailSummary struct {
 
 func normalizeSubject(subject string) string {
 	normalized := strings.Join(strings.Fields(strings.ToLower(subject)), " ")
-	prefixes := []string{"re:", "fwd:", "fw:", "tr:"}
-	for stripped := true; stripped; {
-		stripped = false
-		for _, prefix := range prefixes {
-			if rest, found := strings.CutPrefix(normalized, prefix); found {
-				normalized = strings.TrimSpace(rest)
-				stripped = true
-			}
+	markers := []string{"re", "fwd", "fw", "tr"}
+	for {
+		marker, rest, found := strings.Cut(normalized, ":")
+		if !found || !slices.Contains(markers, strings.TrimSpace(marker)) {
+			return normalized
 		}
+		normalized = strings.TrimSpace(rest)
 	}
-	return normalized
 }
 
 func isRelatedMail(start time.Time, title string, attendees []emailAddress, mail mailSummary) bool {
