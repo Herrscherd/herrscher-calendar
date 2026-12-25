@@ -109,6 +109,39 @@ func TestInvitationWithoutAnOverlapHasNoConflict(t *testing.T) {
 	}
 }
 
+func TestAnUnreadableAttendeeDoesNotPreventAnswering(t *testing.T) {
+	listing := strings.Replace(invitationJSON, `"attendees":[`, `"attendees":[{"email":["unreadable"]},`, 1)
+	service, calls := invitationCalendar(t, listing, func(writer http.ResponseWriter, _ *http.Request) { reply(t, writer, `{}`) })
+	view, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now())
+	if err != nil || view.Response != "needsAction" {
+		t.Fatalf("view = %+v, %v, want the answer of the account", view, err)
+	}
+	result, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, paris(t, 27, 0, 0))
+	if err != nil || !result.Changed || len(patchesOf(*calls)) != 1 {
+		t.Fatalf("result = %+v, %v with %d patches, want the answer written", result, err, len(patchesOf(*calls)))
+	}
+}
+
+func TestAnsweringWithoutAReadableEntryOfTheAccountIsRefusedAsUnreadable(t *testing.T) {
+	unreadable := strings.Replace(invitationJSON, `"email":"me@example.com"`, `"email":["me@example.com"]`, 1)
+	for name, listing := range map[string]string{
+		"own entry unreadable": unreadable,
+		"another entry unreadable": strings.NewReplacer(
+			`"email":"ana@example.com"`, `"email":["ana@example.com"]`,
+			`,{"email":"me@example.com","responseStatus":"needsAction","self":true}`, "",
+		).Replace(invitationJSON),
+		"truncated list": strings.Replace(unreadable, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			service, calls := invitationCalendar(t, listing, noWrite(t))
+			_, err := service.respond(t.Context(), primaryCalendar, "uid1@example.com", rsvpYes, paris(t, 27, 0, 0))
+			if !errors.Is(err, ErrResponseInvalid) || len(patchesOf(*calls)) != 0 {
+				t.Fatalf("err = %v with %d patches, want ErrResponseInvalid and no write", err, len(patchesOf(*calls)))
+			}
+		})
+	}
+}
+
 func TestInvitationRefusesAnUnknownOrMalformedUID(t *testing.T) {
 	service, _ := invitationCalendar(t, "", noWrite(t))
 	if _, err := service.invitation(t.Context(), "uid1@example.com", parisZone(t), time.Now()); !errors.Is(err, ErrInvitationNotFound) {
@@ -193,19 +226,28 @@ func TestRespondRefusesATruncatedListThatDoesNotShowTheAccount(t *testing.T) {
 	}
 }
 
-func TestInviteRefusesATruncatedListBeforeAnyWrite(t *testing.T) {
-	event := strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1)
-	var calls []recordedCall
-	service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method == http.MethodGet {
-			reply(t, writer, event)
-			return
-		}
-		t.Errorf("%s reached the service, want no write", request.Method)
-	})
-	_, err := service.inviteAttendees(t.Context(), primaryCalendar, "ev1", []string{"ana@example.com"})
-	if !errors.Is(err, ErrAttendeesIncomplete) || len(patchesOf(calls)) != 0 {
-		t.Fatalf("err = %v with calls %+v, want ErrAttendeesIncomplete before any write", err, calls)
+func TestInviteRefusesAListItCannotWriteBackBeforeAnyWrite(t *testing.T) {
+	for name, refusal := range map[string]struct {
+		event string
+		want  error
+	}{
+		"truncated list":      {strings.Replace(invitationJSON, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1), ErrAttendeesIncomplete},
+		"unreadable attendee": {strings.Replace(invitationJSON, `"attendees":[`, `"attendees":[{"email":["unreadable"]},`, 1), ErrResponseInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls []recordedCall
+			service := recordCalls(t, &calls, func(writer http.ResponseWriter, request *http.Request) {
+				if request.Method == http.MethodGet {
+					reply(t, writer, refusal.event)
+					return
+				}
+				t.Errorf("%s reached the service, want no write", request.Method)
+			})
+			_, err := service.inviteAttendees(t.Context(), primaryCalendar, "ev1", []string{"zoe@example.com"})
+			if !errors.Is(err, refusal.want) || len(patchesOf(calls)) != 0 {
+				t.Fatalf("err = %v with calls %+v, want %v before any write", err, calls, refusal.want)
+			}
+		})
 	}
 }
 

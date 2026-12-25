@@ -194,11 +194,7 @@ func (s *service) findInvitation(ctx context.Context, uid string) (located, erro
 		if err != nil {
 			return located{}, err
 		}
-		rank, err := invitationRank(event)
-		if err != nil {
-			return located{}, err
-		}
-		if rank > bestRank {
+		if rank := invitationRank(event); rank > bestRank {
 			best, bestRank = located{calendar: calendar, event: event}, rank
 		}
 	}
@@ -211,18 +207,15 @@ func (s *service) findInvitation(ctx context.Context, uid string) (located, erro
 	return best, nil
 }
 
-func invitationRank(event googleEvent) (int, error) {
-	if isCancelled(event) {
-		return rankCancelled, nil
+func invitationRank(event googleEvent) int {
+	switch {
+	case isCancelled(event):
+		return rankCancelled
+	case ownAttendee(event.Attendees).found:
+		return rankInvited
+	default:
+		return rankLive
 	}
-	self, err := ownAttendee(event.Attendees)
-	if err != nil {
-		return 0, err
-	}
-	if self.found {
-		return rankInvited, nil
-	}
-	return rankLive, nil
 }
 
 func (s *service) invitation(ctx context.Context, uid string, zone *time.Location, now time.Time) (invitationView, error) {
@@ -254,10 +247,7 @@ func (s *service) invitation(ctx context.Context, uid string, zone *time.Locatio
 			return invitationView{}, err
 		}
 	}
-	self, err := ownAttendee(raw.Attendees)
-	if err != nil {
-		return invitationView{}, err
-	}
+	self := ownAttendee(raw.Attendees)
 	view := invitationView{
 		Calendar:  found.calendar,
 		Event:     raw.ID,
@@ -319,11 +309,11 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	if upcomingErr := s.checkUpcoming(ctx, calendar, event, now); upcomingErr != nil {
 		return respondResult{}, upcomingErr
 	}
-	self, err := ownAttendee(event.Attendees)
-	if err != nil {
-		return respondResult{}, err
-	}
+	self := ownAttendee(event.Attendees)
 	if !self.found {
+		if self.maybeUnreadable {
+			return respondResult{}, ErrResponseInvalid
+		}
 		if event.AttendeesOmitted {
 			return respondResult{}, ErrAttendeesIncomplete
 		}
@@ -387,9 +377,10 @@ func (s *service) checkUpcoming(ctx context.Context, calendar string, event goog
 }
 
 type selfAttendee struct {
-	attendee googleAttendee
-	raw      json.RawMessage
-	found    bool
+	attendee        googleAttendee
+	raw             json.RawMessage
+	found           bool
+	maybeUnreadable bool
 }
 
 func decodeAttendee(raw json.RawMessage) (googleAttendee, error) {
@@ -400,17 +391,19 @@ func decodeAttendee(raw json.RawMessage) (googleAttendee, error) {
 	return attendee, nil
 }
 
-func ownAttendee(raws []json.RawMessage) (selfAttendee, error) {
-	for index := range raws {
-		attendee, err := decodeAttendee(raws[index])
+func ownAttendee(raws []json.RawMessage) selfAttendee {
+	unreadable := false
+	for _, raw := range raws {
+		attendee, err := decodeAttendee(raw)
 		if err != nil {
-			return selfAttendee{}, err
+			unreadable = true
+			continue
 		}
 		if attendee.Self {
-			return selfAttendee{attendee: attendee, raw: raws[index], found: true}, nil
+			return selfAttendee{attendee: attendee, raw: raw, found: true}
 		}
 	}
-	return selfAttendee{}, nil
+	return selfAttendee{maybeUnreadable: unreadable}
 }
 
 func withResponseStatus(raw json.RawMessage, responseStatus string) (json.RawMessage, error) {
