@@ -306,11 +306,8 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 	}
 	return p.update(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
 		for _, noticeID := range ids {
-			switch {
-			case strings.HasPrefix(noticeID, prepPrefix):
-				ledger.acknowledgeMeeting(strings.TrimPrefix(noticeID, prepPrefix))
-			case strings.HasPrefix(noticeID, absentPrefix):
-				ledger.AbsentSeen = append(ledger.AbsentSeen, strings.TrimPrefix(noticeID, absentPrefix))
+			if acknowledge, ok := prepAcknowledgement(noticeID); ok {
+				acknowledge(ledger)
 			}
 		}
 		return true
@@ -318,7 +315,18 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 }
 
 func isPrepNotice(noticeID string) bool {
-	return strings.HasPrefix(noticeID, prepPrefix) || strings.HasPrefix(noticeID, absentPrefix)
+	_, ok := prepAcknowledgement(noticeID)
+	return ok
+}
+
+func prepAcknowledgement(noticeID string) (func(*prepLedgerDocument), bool) {
+	if key, ok := strings.CutPrefix(noticeID, prepPrefix); ok {
+		return func(ledger *prepLedgerDocument) { ledger.acknowledgeMeeting(key) }, true
+	}
+	if instance, ok := strings.CutPrefix(noticeID, absentPrefix); ok {
+		return func(ledger *prepLedgerDocument) { ledger.AbsentSeen = append(ledger.AbsentSeen, instance) }, true
+	}
+	return nil, false
 }
 
 func (l *prepLedgerDocument) acknowledgeMeeting(key string) {

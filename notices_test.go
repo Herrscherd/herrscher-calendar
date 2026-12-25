@@ -105,7 +105,7 @@ func TestAFailureOfOneSourceKeepsTheNoticesOfTheOther(t *testing.T) {
 		t.Fatalf("acknowledge the meeting beside an unreadable reminder file: %v", acknowledgeErr)
 	}
 	if again, againErr := notify(t.Context(), config, tokenSecrets(t)); againErr == nil || len(again) != 0 {
-		t.Fatalf("notices after the acknowledgement = %+v, %v, want the meeting announced once and the failure", again, againErr)
+		t.Fatalf("notices after the acknowledgement = %+v, %v, want no notice and the failure", again, againErr)
 	}
 }
 
