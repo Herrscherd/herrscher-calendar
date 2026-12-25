@@ -23,6 +23,7 @@ const (
 	defaultPrepMinutes   = 30
 	maxPrepMinutes       = 720
 	maxLinkedMails       = 10
+	maxSearchedAttendees = 50
 	maxPreparedEvents    = 500
 	prepLedgerName       = "prep.json"
 	prepRefresh          = 10 * time.Minute
@@ -35,7 +36,6 @@ const (
 	placeholderCalendar  = "Calendar"
 	placeholderMail      = "Mail"
 	placeholderMails     = "Mails"
-	attendeeEmailField   = "email"
 )
 
 // ErrPrepMinutes reports a prep_minutes setting that is not a whole number of minutes between 1 and 720.
@@ -317,10 +317,16 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 	if err != nil {
 		return linkedAnswer{}, err
 	}
-	if len(instances) == 0 || config.Peers == nil {
+	if len(instances) == 0 || len(attendees) == 0 || config.Peers == nil {
 		return linkedAnswer{}, nil
 	}
-	query := mailapi.MailSearchQuery{Subject: event.Title, From: event.Start.Add(-relatedMailWindow), To: event.Start, Limit: maxLinkedMails}
+	query := mailapi.MailSearchQuery{
+		Participants: attendees[:min(len(attendees), maxSearchedAttendees)],
+		Subject:      event.Title,
+		From:         event.Start.Add(-relatedMailWindow),
+		To:           event.Start,
+		Limit:        mailapi.MaxMailSearchResults,
+	}
 	var batches [][]mailapi.MailMetadata
 	var absent []string
 	for _, instance := range instances {
@@ -335,12 +341,12 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		batches = append(batches, found)
 	}
 	var related []mailapi.MailMetadata
-	for _, mail := range mailapi.MergeMailMetadata(batches, maxLinkedMails) {
+	for _, mail := range mailapi.MergeMailMetadata(batches, mailapi.MaxMailSearchResults) {
 		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
 			related = append(related, mail)
 		}
 	}
-	return linkedAnswer{mails: related, absent: absent, searched: true}, nil
+	return linkedAnswer{mails: related[:min(len(related), maxLinkedMails)], absent: absent, searched: true}, nil
 }
 
 var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
@@ -383,12 +389,9 @@ func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, 
 func attendeeAddresses(raws []json.RawMessage) []string {
 	var addresses []string
 	for _, raw := range raws {
-		var attendee map[string]string
-		if err := json.Unmarshal(raw, &attendee); err != nil {
-			continue
-		}
-		if address := attendee[attendeeEmailField]; address != "" {
-			addresses = append(addresses, address)
+		attendee, err := decodeAttendee(raw)
+		if err == nil && validEmail(attendee.Email) {
+			addresses = append(addresses, attendee.Email)
 		}
 	}
 	return addresses
