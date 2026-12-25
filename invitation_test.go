@@ -125,7 +125,11 @@ func TestAnUnreadableAttendeeDoesNotPreventAnswering(t *testing.T) {
 func TestAnsweringWithoutAReadableEntryOfTheAccountIsRefusedAsUnreadable(t *testing.T) {
 	unreadable := strings.Replace(invitationJSON, `"email":"me@example.com"`, `"email":["me@example.com"]`, 1)
 	for name, listing := range map[string]string{
-		"whole list":     unreadable,
+		"own entry unreadable": unreadable,
+		"another entry unreadable": strings.NewReplacer(
+			`"email":"ana@example.com"`, `"email":["ana@example.com"]`,
+			`,{"email":"me@example.com","responseStatus":"needsAction","self":true}`, "",
+		).Replace(invitationJSON),
 		"truncated list": strings.Replace(unreadable, `"status":"confirmed",`, `"status":"confirmed","attendeesOmitted":true,`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
