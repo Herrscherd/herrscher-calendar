@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -239,4 +240,113 @@ func TestBookIsReservedToTheOperatorAndPassesTheContractValidation(t *testing.T)
 		return
 	}
 	t.Fatal("the connector declares no book operation")
+}
+
+type declaredOperation struct {
+	name         string
+	help         string
+	resource     contracts.Resource
+	effect       contracts.Effect
+	proposable   bool
+	maxDataBytes int64
+	window       contracts.OccupationWindow
+	params       []contracts.OperationParam
+}
+
+func describeOperation(spec contracts.OperationSpec) declaredOperation {
+	described := declaredOperation{
+		name:         spec.Name,
+		help:         spec.Help,
+		resource:     spec.Resource,
+		effect:       spec.Effect,
+		proposable:   spec.Proposable,
+		maxDataBytes: spec.MaxDataBytes,
+		params:       spec.Params,
+	}
+	if spec.Occupations != nil {
+		described.window = *spec.Occupations
+	}
+	return described
+}
+
+func valueParam(name, help string, required bool) contracts.OperationParam {
+	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+}
+
+func TestTheConnectorDeclaresItsOperationsInTheirOrder(t *testing.T) {
+	window := contracts.OccupationWindow{From: paramFrom, To: paramTo}
+	scopedCalendar := contracts.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: contracts.ParamScopedPath, Required: true}
+	account := contracts.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: contracts.ParamTarget, Required: true}
+	title := valueParam(paramTitle, "calendar.param.title", true)
+	from := valueParam(paramFrom, "calendar.param.from", true)
+	to := valueParam(paramTo, "calendar.param.to", true)
+	zone := valueParam(paramZone, "calendar.param.zone", false)
+	emails := valueParam(paramEmails, "calendar.param.emails", true)
+	meeting := valueParam(paramMeeting, "calendar.param.meeting", true)
+	session := valueParam(paramSession, "calendar.param.session", true)
+	want := []declaredOperation{
+		{
+			name: operationCalendars, help: "calendar.op.calendars", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
+			params: []contracts.OperationParam{account},
+		},
+		{
+			name: operationEvents, help: "calendar.op.events", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
+			maxDataBytes: maxEventsBytes, window: window, params: []contracts.OperationParam{account, from, to, zone},
+		},
+		{
+			name: operationFree, help: "calendar.op.free", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
+			window: window, params: []contracts.OperationParam{account, from, to, zone, valueParam(paramMinutes, "calendar.param.minutes", true)},
+		},
+		{
+			name: operationCreate, help: "calendar.op.create", resource: contracts.ResourceConnection, effect: contracts.EffectWrite, proposable: true,
+			window: window, params: []contracts.OperationParam{account, scopedCalendar, title, from, to, zone},
+		},
+		{
+			name: operationRemind, help: "calendar.op.remind", resource: contracts.ResourceConnection, effect: contracts.EffectWrite, proposable: true,
+			params: []contracts.OperationParam{account, scopedCalendar, title, valueParam(paramAt, "calendar.param.at", true)},
+		},
+		{
+			name: operationReminders, help: "calendar.op.reminders", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
+			params: []contracts.OperationParam{account},
+		},
+		{
+			name: operationUnremind, help: "calendar.op.unremind", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			params: []contracts.OperationParam{account, valueParam(paramReminder, "calendar.param.reminder", true)},
+		},
+		{
+			name: operationLink, help: "calendar.op.link", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			params: []contracts.OperationParam{account, meeting, session},
+		},
+		{
+			name: operationUnlink, help: "calendar.op.unlink", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			params: []contracts.OperationParam{account, meeting, session},
+		},
+		{
+			name: operationInvite, help: "calendar.op.invite", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			params: []contracts.OperationParam{account, scopedCalendar, valueParam(paramEvent, "calendar.param.event", true), emails},
+		},
+		{
+			name: operationBook, help: "calendar.op.book", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			window: window, params: []contracts.OperationParam{account, scopedCalendar, title, from, to, zone, emails},
+		},
+		{
+			name: operationInvitation, help: "calendar.op.invitation", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
+			params: []contracts.OperationParam{account, valueParam(paramUID, "calendar.param.uid", true), zone},
+		},
+		{
+			name: operationRespond, help: "calendar.op.respond", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
+			params: []contracts.OperationParam{account, scopedCalendar, valueParam(paramUID, "calendar.param.uid", true), valueParam(paramAnswer, "calendar.param.answer", true)},
+		},
+	}
+	specs := connectorWith(googleBase).Operations()
+	if len(specs) != len(want) {
+		t.Fatalf("the connector declares %d operations, want %d", len(specs), len(want))
+	}
+	for index, spec := range specs {
+		got := fmt.Sprintf("%+v", describeOperation(spec))
+		wanted := fmt.Sprintf("%+v", want[index])
+		if got != wanted {
+			t.Errorf("operation %d:\n got %s\nwant %s", index, got, wanted)
+		}
+	}
 }
