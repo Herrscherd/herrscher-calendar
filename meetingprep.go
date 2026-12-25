@@ -29,7 +29,7 @@ func normalizeSubject(subject string) string {
 	return normalized
 }
 
-func isRelatedMail(start time.Time, title string, attendees []string, mail mailSummary) bool {
+func isRelatedMail(start time.Time, title string, attendees []emailAddress, mail mailSummary) bool {
 	if mail.Date.Before(start.Add(-relatedMailWindow)) || !mail.Date.Before(start) {
 		return false
 	}
@@ -39,13 +39,13 @@ func isRelatedMail(start time.Time, title string, attendees []string, mail mailS
 	return onlyParticipants(mail.Participants, attendees)
 }
 
-func onlyParticipants(correspondents, attendees []string) bool {
+func onlyParticipants(correspondents []string, attendees []emailAddress) bool {
 	if len(correspondents) == 0 {
 		return false
 	}
 	known := make(map[string]bool, len(attendees))
 	for _, attendee := range attendees {
-		known[strings.ToLower(strings.TrimSpace(attendee))] = true
+		known[strings.ToLower(attendee.String())] = true
 	}
 	for _, correspondent := range correspondents {
 		if !known[strings.ToLower(strings.TrimSpace(correspondent))] {

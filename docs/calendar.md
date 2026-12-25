@@ -25,12 +25,13 @@ A mail is linked to a meeting when all of these hold:
 - its subject, once reply and forward prefixes are removed and case and spacing are ignored, equals the meeting title;
 - every correspondent of the mail (sender and recipients) is an attendee of the meeting.
 
-The calendar asks the host, through its peer resolver, only for the instances listed in `mail_instances`. The host refuses any other name, and with no instance listed no search is made. The search names the addresses of the attendees, so a meeting without attendees searches no mail. Each instance answers with the metadata searcher of the `mailapi` package, and the 10 most recent linked mails are kept for each meeting.
+The calendar asks the host, through its peer resolver, only for the instances listed in `mail_instances`. The host refuses any other name, and with no instance listed no search is made. The search names the addresses of the attendees, so a meeting without attendees searches no mail. An attendee whose address is missing or malformed is left out of the search. Each instance answers with the metadata searcher of the `mailapi` package, and the 10 most recent linked mails are kept for each meeting.
 
 Each meeting is announced once: its identifier is kept in the connector's local ledger (`prep.json`, in the instance state directory) until the operator acknowledges the notice.
 
 ## Known limits
 
 - The mail search names at most the first 50 attendees of a meeting, so a mail exchanged only between later attendees is not found.
+- One search reads at most 50 mails per listed instance. A meeting whose notice is acknowledged is not searched again; until then, each round searches again, for instance after a failed search or a failed delivery.
 - The events of a meeting are read from the cache refreshed every 10 minutes, so a change in Google Calendar is reflected with that delay.
 - Absence of a listed mail instance is detected from `contracts.ErrPeerAbsent`, which the host returns when the instance is no longer held; the calendar does not inspect the instance itself.

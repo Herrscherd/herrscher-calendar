@@ -87,7 +87,7 @@ func TestBookRefusesABusySlotWithoutWriting(t *testing.T) {
 }
 
 func TestBookRefusesMalformedAddressesWithoutCallingTheService(t *testing.T) {
-	for _, bad := range []string{"", "pas-une-adresse", "a@b", "a b@example.com", "@example.com"} {
+	for _, bad := range []string{"", "pas-une-adresse", "a@b", "a b@example.com", "@example.com", "ana@x..test", "a(b)@example.com"} {
 		var calls []recordedCall
 		service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
 			reply(t, writer, `{"items":[]}`)

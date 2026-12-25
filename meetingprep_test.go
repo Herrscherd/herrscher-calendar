@@ -23,7 +23,7 @@ func TestNormalizeSubjectIgnoresReplyPrefixesCaseAndSpacing(t *testing.T) {
 
 func TestRelatedMailNeedsSameSubjectWithinWindowBeforeStart(t *testing.T) {
 	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	attendees := []string{"op@example.test", "ana@example.test"}
+	attendees := mustAddresses(t, "op@example.test", "ana@example.test")
 	base := mailSummary{Subject: "Re: Point budget", Participants: []string{"ana@example.test", "op@example.test"}, Date: start.Add(-48 * time.Hour)}
 
 	if !isRelatedMail(start, "Point budget", attendees, base) {
@@ -48,7 +48,7 @@ func TestRelatedMailNeedsSameSubjectWithinWindowBeforeStart(t *testing.T) {
 
 func TestRelatedMailRefusesForeignCorrespondent(t *testing.T) {
 	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	attendees := []string{"op@example.test", "ana@example.test"}
+	attendees := mustAddresses(t, "op@example.test", "ana@example.test")
 	mail := mailSummary{Subject: "Point budget", Participants: []string{"ana@example.test", "intrus@example.test"}, Date: start.Add(-time.Hour)}
 	if isRelatedMail(start, "Point budget", attendees, mail) {
 		t.Fatal("a mail with a correspondent outside the attendees must not be related")
@@ -56,7 +56,7 @@ func TestRelatedMailRefusesForeignCorrespondent(t *testing.T) {
 }
 
 func TestOnlyParticipantsAcceptsSubsetAndRefusesEmpty(t *testing.T) {
-	attendees := []string{"op@example.test", "ana@example.test"}
+	attendees := mustAddresses(t, "op@example.test", "ana@example.test")
 	if !onlyParticipants([]string{"ANA@example.test "}, attendees) {
 		t.Error("a strict subset of the attendees, compared case-insensitively, must be accepted")
 	}
