@@ -47,13 +47,14 @@ func replaceInRoot(directory *os.Root, name string, raw []byte) error {
 		return err
 	}
 	_, writeErr := file.Write(raw)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return errors.Join(err, directory.Remove(temp))
+	failure := errors.Join(writeErr, file.Close())
+	if failure == nil {
+		failure = directory.Rename(temp, name)
 	}
-	if err := directory.Rename(temp, name); err != nil {
-		return errors.Join(err, directory.Remove(temp))
+	if failure == nil {
+		return nil
 	}
-	return nil
+	return errors.Join(failure, directory.Remove(temp))
 }
 
 func loadLedger[T any](state, name string) (T, error) {
@@ -71,7 +72,7 @@ func loadLedger[T any](state, name string) (T, error) {
 	return ledger, nil
 }
 
-func saveLedger(state, name string, ledger any) error {
+func saveLedger[T any](state, name string, ledger T) error {
 	raw, err := json.Marshal(ledger)
 	if err != nil {
 		return err
