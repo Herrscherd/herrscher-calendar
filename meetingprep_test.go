@@ -13,6 +13,8 @@ func TestNormalizeSubjectIgnoresReplyPrefixesCaseAndSpacing(t *testing.T) {
 		"Tr: Point Budget":            "point budget",
 		"RE : Point budget":           "point budget",
 		"TR : RE : Point budget":      "point budget",
+		"RE\u00a0: Point budget":      "point budget",
+		"RE\u202f: Point budget":      "point budget",
 		"Point budget":                "point budget",
 		"Point: budget":               "point: budget",
 		"Repas Re: budget":            "repas re: budget",
