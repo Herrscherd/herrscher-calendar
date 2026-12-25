@@ -21,11 +21,11 @@ When a meeting moves or is cancelled before its notice is acknowledged, the noti
 
 A mail is linked to a meeting when all of these hold:
 
-- it was sent in the 14 days before the meeting start, and not after it;
+- it was sent in the 14 days before the meeting start, and before the meeting starts;
 - its subject, once reply and forward prefixes are removed and case and spacing are ignored, equals the meeting title;
 - every correspondent of the mail (sender and recipients) is an attendee of the meeting.
 
-The calendar asks the host, through its peer resolver, only for the instances listed in `mail_instances`. The host refuses any other name, and with no instance listed no search is made. The search names the addresses of the attendees, so a meeting without attendees searches no mail. An attendee whose address is missing or malformed is left out of the search. Each instance answers with the metadata searcher of the `mailapi` module, the contract the mail connector publishes and the only part of it this repository imports, and the 10 most recent linked mails are kept for each meeting.
+The calendar asks the host, through its peer resolver, only for the instances listed in `mail_instances`. The host refuses any other name, and with no instance listed no search is made. The search names the addresses of the attendees, so a meeting without attendees searches no mail, and neither does a meeting whose title holds only reply and forward prefixes. An attendee whose address is missing or malformed is left out of the search. Each instance answers with the metadata searcher of the `mailapi` module, the contract the mail connector publishes and the only part of it this repository imports, and the 10 most recent linked mails are kept for each meeting.
 
 Each meeting is announced once: its identifier is kept in the connector's local ledger (`prep.json`, in the instance state directory) until the operator acknowledges the notice.
 

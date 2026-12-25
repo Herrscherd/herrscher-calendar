@@ -45,12 +45,13 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 	if err != nil {
 		return linkedAnswer{}, err
 	}
-	if len(instances) == 0 || len(attendees) == 0 || config.Peers == nil {
+	subject := normalizeSubject(event.Title)
+	if len(instances) == 0 || len(attendees) == 0 || subject == "" || config.Peers == nil {
 		return linkedAnswer{}, nil
 	}
 	query := mailapi.MailSearchQuery{
 		Participants: addressTexts(attendees[:min(len(attendees), maxSearchedAttendees)]),
-		Subject:      event.Title,
+		Subject:      subject,
 		From:         event.Start.Add(-relatedMailWindow),
 		To:           event.Start,
 		Limit:        mailapi.MaxMailSearchResults,
@@ -104,7 +105,8 @@ func searchMail(ctx context.Context, peers contracts.PeerResolver, instance cont
 	if !ok {
 		return nil, errNotMailSearcher
 	}
-	return searcher.SearchMailMetadata(ctx, query)
+	found, err := searcher.SearchMailMetadata(ctx, query)
+	return found[:min(len(found), query.Limit)], err
 }
 
 func summaryOf(mail mailapi.MailMetadata) mailSummary {

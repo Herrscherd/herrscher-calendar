@@ -58,16 +58,17 @@ func TestLinkedMailsAskTheDeclaredInstanceAndKeepOnlyRelatedMail(t *testing.T) {
 	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	related := mailapi.MailMetadata{ID: "m1", Subject: "Re: Point budget", From: "ana@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
 	unrelated := mailapi.MailMetadata{ID: "m2", Subject: "Point budget", From: "stranger@example.test", Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour)}
-	gmail := &mailPeer{found: []mailapi.MailMetadata{related, unrelated}}
+	forwarded := mailapi.MailMetadata{ID: "m3", Subject: "Point budget", From: "ana@example.test", Recipients: []string{"stranger@example.test"}, Date: start.Add(-time.Hour)}
+	gmail := &mailPeer{found: []mailapi.MailMetadata{related, unrelated, forwarded}}
 	peers := &peerTable{peers: map[string]any{"gmail": gmail}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
-	event := calendarEvent{Title: "Point budget", Start: start}
+	event := calendarEvent{Title: "Re: Point  Budget", Start: start}
 	answer, err := linkedMails(context.Background(), config, event, mustAddresses(t, "ana@example.test", "op@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
-	if len(gmail.queries) != 1 || gmail.queries[0].Subject != "Point budget" || gmail.queries[0].Limit != mailapi.MaxMailSearchResults {
-		t.Fatalf("queries = %+v, want one search on the title with the largest limit", gmail.queries)
+	if len(gmail.queries) != 1 || gmail.queries[0].Subject != "point budget" || gmail.queries[0].Limit != mailapi.MaxMailSearchResults {
+		t.Fatalf("queries = %+v, want one search on the normalized title with the largest limit", gmail.queries)
 	}
 	if got := strings.Join(gmail.queries[0].Participants, " "); got != "ana@example.test op@example.test" {
 		t.Fatalf("participants = %q, want the attendees of the meeting", got)
@@ -87,6 +88,34 @@ func TestAMeetingWithoutAttendeesSearchesNoMail(t *testing.T) {
 	}
 	if len(answer.mails) != 0 || answer.searched || len(peers.asked) != 0 {
 		t.Fatalf("linkedMails without attendees = %+v asking %v, want no search", answer, peers.asked)
+	}
+}
+
+func TestAMeetingTitledWithReplyPrefixesOnlySearchesNoMail(t *testing.T) {
+	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
+	event := calendarEvent{Title: "Re: Fwd:", Start: time.Now().Add(10 * time.Minute)}
+	answer, err := linkedMails(t.Context(), config, event, mustAddresses(t, "ana@example.test"))
+	if err != nil {
+		t.Fatalf("linkedMails without a subject: %v", err)
+	}
+	if answer.searched || len(peers.asked) != 0 {
+		t.Fatalf("linkedMails without a subject = %+v asking %v, want no search", answer, peers.asked)
+	}
+}
+
+func TestAnInstanceIsReadUpToTheLimitItWasAsked(t *testing.T) {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	found := make([]mailapi.MailMetadata, mailapi.MaxMailSearchResults+1)
+	gmail := &mailPeer{found: found}
+	query := mailapi.MailSearchQuery{Participants: []string{"ana@example.test"}, Subject: "point budget", From: start.Add(-time.Hour), To: start, Limit: mailapi.MaxMailSearchResults}
+	peers := &peerTable{peers: map[string]any{testInstance: gmail}}
+	read, err := searchMail(t.Context(), peers, prepConfig(t, nil, peers).Instance, query)
+	if err != nil {
+		t.Fatalf("searchMail: %v", err)
+	}
+	if len(read) != query.Limit {
+		t.Fatalf("mails read = %d, want %d", len(read), query.Limit)
 	}
 }
 
