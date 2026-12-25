@@ -210,11 +210,7 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		if slices.Contains(ledger.Prepared, key) {
 			continue
 		}
-		attendees, err := attendeeAddresses(raws[index].Event.Attendees)
-		if err != nil {
-			return dueRound{}, err
-		}
-		answer, err := linkedMails(ctx, config, event, attendees)
+		answer, err := linkedMails(ctx, config, event, attendeeAddresses(raws[index].Event.Attendees))
 		if err != nil {
 			return dueRound{}, err
 		}
@@ -329,7 +325,7 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		Subject:      event.Title,
 		From:         event.Start.Add(-relatedMailWindow),
 		To:           event.Start,
-		Limit:        maxLinkedMails,
+		Limit:        mailapi.MaxMailSearchResults,
 	}
 	var batches [][]mailapi.MailMetadata
 	var absent []string
@@ -345,12 +341,12 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		batches = append(batches, found)
 	}
 	var related []mailapi.MailMetadata
-	for _, mail := range mailapi.MergeMailMetadata(batches, maxLinkedMails) {
+	for _, mail := range mailapi.MergeMailMetadata(batches, mailapi.MaxMailSearchResults) {
 		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
 			related = append(related, mail)
 		}
 	}
-	return linkedAnswer{mails: related, absent: absent, searched: true}, nil
+	return linkedAnswer{mails: related[:min(len(related), maxLinkedMails)], absent: absent, searched: true}, nil
 }
 
 var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
@@ -390,18 +386,18 @@ func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, 
 	return notices
 }
 
-func attendeeAddresses(raws []json.RawMessage) ([]string, error) {
+func attendeeAddresses(raws []json.RawMessage) []string {
 	var addresses []string
 	for _, raw := range raws {
 		attendee, err := decodeAttendee(raw)
 		if err != nil {
-			return nil, err
+			continue
 		}
 		if attendee.Email != "" {
 			addresses = append(addresses, attendee.Email)
 		}
 	}
-	return addresses, nil
+	return addresses
 }
 
 func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {

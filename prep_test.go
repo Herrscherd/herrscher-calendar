@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -166,6 +167,31 @@ func TestAMeetingWithoutAttendeesSearchesNoMail(t *testing.T) {
 	}
 }
 
+func TestUnrelatedMailsNeverCrowdOutTheLinkedOnes(t *testing.T) {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	found := make([]mailapi.MailMetadata, 0, 2*maxLinkedMails+1)
+	for index := range maxLinkedMails {
+		found = append(found, mailapi.MailMetadata{
+			ID: fmt.Sprintf("stranger%d", index), Subject: "Point budget", From: "stranger@example.test",
+			Recipients: []string{"op@example.test"}, Date: start.Add(-time.Hour),
+		})
+	}
+	for index := range maxLinkedMails + 1 {
+		found = append(found, mailapi.MailMetadata{
+			ID: fmt.Sprintf("linked%d", index), Subject: "Point budget", From: "ana@example.test",
+			Recipients: []string{"op@example.test"}, Date: start.Add(-time.Duration(index+2) * time.Hour),
+		})
+	}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, &peerTable{peers: map[string]any{"gmail": &mailPeer{found: found}}})
+	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, []string{"ana@example.test", "op@example.test"})
+	if err != nil {
+		t.Fatalf("linkedMails: %v", err)
+	}
+	if len(answer.mails) != maxLinkedMails || answer.mails[0].ID != "linked0" || answer.mails[maxLinkedMails-1].ID != "linked9" {
+		t.Fatalf("linked mails = %+v, want the %d most recent linked ones", answer.mails, maxLinkedMails)
+	}
+}
+
 func TestTheSearchNamesABoundedNumberOfAttendees(t *testing.T) {
 	gmail := &mailPeer{}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, &peerTable{peers: map[string]any{"gmail": gmail}})
@@ -177,8 +203,8 @@ func TestTheSearchNamesABoundedNumberOfAttendees(t *testing.T) {
 	if _, err := linkedMails(t.Context(), config, event, attendees); err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
-	if len(gmail.queries) != 1 || len(gmail.queries[0].Participants) != maxSearchedAttendees {
-		t.Fatalf("queries = %+v, want one search naming %d attendees", gmail.queries, maxSearchedAttendees)
+	if len(gmail.queries) != 1 || !slices.Equal(gmail.queries[0].Participants, attendees[:maxSearchedAttendees]) {
+		t.Fatalf("queries = %+v, want one search naming the first %d attendees", gmail.queries, maxSearchedAttendees)
 	}
 }
 
@@ -188,18 +214,23 @@ func TestAMailBetweenTheOperatorAndAnAttendeeIsCountedInTheNotice(t *testing.T) 
 	meetingAt := now.Add(20 * time.Minute)
 	meeting := timedMeeting("m1", "Point budget", meetingAt)
 	meeting.Attendees = []json.RawMessage{
+		json.RawMessage(`{"email":["unreadable"]}`),
 		json.RawMessage(`{"email":"op@example.test","self":true,"organizer":true,"responseStatus":"accepted"}`),
 		json.RawMessage(`{"email":"ana@example.test","optional":true,"responseStatus":"needsAction"}`),
 	}
 	calendar.set(meeting)
 	config.Settings.Settings = map[string]string{settingMailInstances: "gmail"}
-	config.Peers = &peerTable{peers: map[string]any{"gmail": &mailPeer{found: []mailapi.MailMetadata{
+	gmail := &mailPeer{found: []mailapi.MailMetadata{
 		{ID: "m1", Subject: "Re: Point budget", From: "ana@example.test", Recipients: []string{"op@example.test"}, Date: meetingAt.Add(-time.Hour)},
-	}}}}
+	}}
+	config.Peers = &peerTable{peers: map[string]any{"gmail": gmail}}
 
 	notices := mustDue(t, prep, config)
 	if len(notices) != 1 || notices[0].Params[placeholderMails] != 1 {
 		t.Fatalf("notices = %+v, want one notice counting one mail", notices)
+	}
+	if got := strings.Join(gmail.queries[0].Participants, " "); got != "op@example.test ana@example.test" {
+		t.Fatalf("participants = %q, want the readable attendees", got)
 	}
 }
 
