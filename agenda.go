@@ -40,27 +40,6 @@ func agendaOperations(reminders *reminderLedger) []contracts.Operation[*service]
 	}
 }
 
-func linkOperations(prep *prepper) []contracts.Operation[*service] {
-	return []contracts.Operation[*service]{
-		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationLink, Help: "calendar.op.link", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
-		}, messaged(prep.link)),
-		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationUnlink, Help: "calendar.op.unlink", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
-		}, messaged(prep.unlink)),
-	}
-}
-
-func meetingParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true}
-}
-
-func sessionParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramSession, Help: "calendar.param.session", Role: contracts.ParamValue, Required: true}
-}
-
 func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {
 	entries, err := account.calendarList(ctx)
 	if err != nil {

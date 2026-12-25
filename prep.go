@@ -431,6 +431,27 @@ func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {
 	return sessions
 }
 
+func linkOperations(prep *prepper) []contracts.Operation[*service] {
+	return []contracts.Operation[*service]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLink, Help: "calendar.op.link", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
+		}, messaged(prep.link)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationUnlink, Help: "calendar.op.unlink", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
+		}, messaged(prep.unlink)),
+	}
+}
+
+func meetingParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true}
+}
+
+func sessionParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramSession, Help: "calendar.param.session", Role: contracts.ParamValue, Required: true}
+}
+
 func (p *prepper) link(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	link, err := sessionLinkOf(account, call)
 	if err != nil {
