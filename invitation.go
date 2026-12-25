@@ -311,6 +311,9 @@ func (s *service) respond(ctx context.Context, calendar, uid string, answer rsvp
 	}
 	self := ownAttendee(event.Attendees)
 	if !self.found {
+		if self.maybeUnreadable {
+			return respondResult{}, ErrResponseInvalid
+		}
 		if event.AttendeesOmitted {
 			return respondResult{}, ErrAttendeesIncomplete
 		}
@@ -374,9 +377,10 @@ func (s *service) checkUpcoming(ctx context.Context, calendar string, event goog
 }
 
 type selfAttendee struct {
-	attendee googleAttendee
-	raw      json.RawMessage
-	found    bool
+	attendee        googleAttendee
+	raw             json.RawMessage
+	found           bool
+	maybeUnreadable bool
 }
 
 func decodeAttendee(raw json.RawMessage) (googleAttendee, error) {
@@ -388,13 +392,18 @@ func decodeAttendee(raw json.RawMessage) (googleAttendee, error) {
 }
 
 func ownAttendee(raws []json.RawMessage) selfAttendee {
+	unreadable := false
 	for _, raw := range raws {
 		attendee, err := decodeAttendee(raw)
-		if err == nil && attendee.Self {
+		if err != nil {
+			unreadable = true
+			continue
+		}
+		if attendee.Self {
 			return selfAttendee{attendee: attendee, raw: raw, found: true}
 		}
 	}
-	return selfAttendee{}
+	return selfAttendee{maybeUnreadable: unreadable}
 }
 
 func withResponseStatus(raw json.RawMessage, responseStatus string) (json.RawMessage, error) {
