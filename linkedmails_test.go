@@ -3,7 +3,6 @@ package calendar
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,8 +12,6 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
-
-var errNoParticipant = errors.New("the search names no participant")
 
 type mailPeer struct {
 	queries  []mailapi.MailSearchQuery
@@ -26,9 +23,6 @@ func (m *mailPeer) SearchMailMetadata(_ context.Context, query mailapi.MailSearc
 	m.queries = append(m.queries, query)
 	if err := query.Validate(); err != nil {
 		return nil, err
-	}
-	if len(query.Participants) == 0 {
-		return nil, errNoParticipant
 	}
 	return m.found, m.failures[query.Subject]
 }
@@ -118,6 +112,44 @@ func TestUnrelatedMailsNeverCrowdOutTheLinkedOnes(t *testing.T) {
 	}
 	if len(answer.mails) != maxLinkedMails || answer.mails[0].ID != "linked0" || answer.mails[maxLinkedMails-1].ID != "linked9" {
 		t.Fatalf("linked mails = %+v, want the %d most recent linked ones", answer.mails, maxLinkedMails)
+	}
+}
+
+func TestALinkedMailIsFoundBehindAFullAnswerFromAnotherInstance(t *testing.T) {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	strangers := make([]mailapi.MailMetadata, 0, mailapi.MaxMailSearchResults)
+	for index := range mailapi.MaxMailSearchResults {
+		strangers = append(strangers, mailapi.MailMetadata{
+			ID: fmt.Sprintf("stranger%d", index), Subject: "Point budget", From: "stranger@example.test", Date: start.Add(-time.Hour),
+		})
+	}
+	linked := mailapi.MailMetadata{ID: "linked", Subject: "Point budget", From: "ana@example.test", Date: start.Add(-2 * time.Hour)}
+	peers := &peerTable{peers: map[string]any{
+		"gmail": &mailPeer{found: strangers},
+		"work":  &mailPeer{found: []mailapi.MailMetadata{linked}},
+	}}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail,work"}, peers)
+	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, mustAddresses(t, "ana@example.test"))
+	if err != nil {
+		t.Fatalf("linkedMails: %v", err)
+	}
+	if len(answer.mails) != 1 || answer.mails[0].ID != linked.ID {
+		t.Fatalf("linked mails = %+v, want the one held by the second instance", answer.mails)
+	}
+}
+
+func TestMergedMailsAppearOnceNewestFirst(t *testing.T) {
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	merged := mergeMails([][]mailapi.MailMetadata{
+		{{ID: "a", Date: day}, {ID: "b", Date: day.Add(2 * time.Hour)}},
+		{{ID: "b", Date: day.Add(2 * time.Hour)}, {ID: "d", Date: day.Add(time.Hour)}, {ID: "c", Date: day.Add(time.Hour)}},
+	})
+	ids := make([]string, 0, len(merged))
+	for _, mail := range merged {
+		ids = append(ids, mail.ID)
+	}
+	if got := strings.Join(ids, " "); got != "b c d a" {
+		t.Fatalf("merged mails = %q, want each once, newest first", got)
 	}
 }
 

@@ -1,9 +1,11 @@
 package calendar
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -67,7 +69,7 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		batches = append(batches, found)
 	}
 	var related []mailapi.MailMetadata
-	for _, mail := range mailapi.MergeMailMetadata(batches, mailapi.MaxMailSearchResults) {
+	for _, mail := range mergeMails(batches) {
 		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
 			related = append(related, mail)
 		}
@@ -76,6 +78,22 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 }
 
 var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
+
+func mergeMails(batches [][]mailapi.MailMetadata) []mailapi.MailMetadata {
+	seen := make(map[string]bool)
+	var merged []mailapi.MailMetadata
+	for _, mail := range slices.Concat(batches...) {
+		if seen[mail.ID] {
+			continue
+		}
+		seen[mail.ID] = true
+		merged = append(merged, mail)
+	}
+	slices.SortStableFunc(merged, func(left, right mailapi.MailMetadata) int {
+		return cmp.Or(right.Date.Compare(left.Date), cmp.Compare(left.ID, right.ID))
+	})
+	return merged
+}
 
 func searchMail(ctx context.Context, peers contracts.PeerResolver, instance contracts.ConnectorName, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
 	peer, err := peers.Peer(ctx, instance)
@@ -91,7 +109,7 @@ func searchMail(ctx context.Context, peers contracts.PeerResolver, instance cont
 
 func summaryOf(mail mailapi.MailMetadata) mailSummary {
 	participants := append([]string{mail.From}, mail.Recipients...)
-	return mailSummary{Thread: mail.Thread, Subject: mail.Subject, Participants: participants, Date: mail.Date}
+	return mailSummary{Subject: mail.Subject, Participants: participants, Date: mail.Date}
 }
 
 func attendeeAddresses(raws []json.RawMessage) []emailAddress {
