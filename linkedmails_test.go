@@ -17,9 +17,9 @@ import (
 var errNoParticipant = errors.New("the search names no participant")
 
 type mailPeer struct {
-	queries []mailapi.MailSearchQuery
-	found   []mailapi.MailMetadata
-	err     error
+	queries  []mailapi.MailSearchQuery
+	found    []mailapi.MailMetadata
+	failures map[string]error
 }
 
 func (m *mailPeer) SearchMailMetadata(_ context.Context, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
@@ -30,7 +30,7 @@ func (m *mailPeer) SearchMailMetadata(_ context.Context, query mailapi.MailSearc
 	if len(query.Participants) == 0 {
 		return nil, errNoParticipant
 	}
-	return m.found, m.err
+	return m.found, m.failures[query.Subject]
 }
 
 type peerTable struct {

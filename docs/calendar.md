@@ -29,6 +29,8 @@ The calendar asks the host, through its peer resolver, only for the instances li
 
 Each meeting is announced once: its identifier is kept in the connector's local ledger (`prep.json`, in the instance state directory) until the operator acknowledges the notice.
 
+Reminders, withdrawals and meetings do not hold each other back. When a mail search fails, only the notice of its meeting waits for the next round; the failure is reported to the host with the other notices. When Google Calendar cannot be read, the reminders are still announced.
+
 ## Known limits
 
 - The mail search names at most the first 50 attendees of a meeting, so a mail exchanged only between later attendees is not found.

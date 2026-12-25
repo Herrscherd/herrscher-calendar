@@ -3,6 +3,7 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -99,15 +100,9 @@ func connectorWith(base string) *contracts.Connector {
 
 func notifyBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
-		due, err := reminders.due(ctx, config, secrets)
-		if err != nil {
-			return nil, err
-		}
-		prepared, err := prep.due(ctx, config, secrets)
-		if err != nil {
-			return nil, err
-		}
-		return append(due, prepared...), nil
+		due, remindersErr := reminders.due(ctx, config, secrets)
+		prepared, prepErr := prep.due(ctx, config, secrets)
+		return append(due, prepared...), errors.Join(remindersErr, prepErr)
 	}
 }
 

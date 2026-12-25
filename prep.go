@@ -148,16 +148,10 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	for _, key := range withdrawn {
 		notices = append(notices, withdrawNotice(key))
 	}
-	round, err := dueMeetings(ctx, config, raws, events, ledger, now, lead)
-	if err != nil {
-		return nil, err
-	}
+	round, searchErr := dueMeetings(ctx, config, raws, events, ledger, now, lead)
 	notices = append(notices, round.notices...)
-	absent, err := p.absenceNotices(state, config, ledger, round)
-	if err != nil {
-		return nil, err
-	}
-	return append(notices, absent...), nil
+	absent, absenceErr := p.absenceNotices(state, config, ledger, round)
+	return append(notices, absent...), errors.Join(searchErr, absenceErr)
 }
 
 func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
@@ -191,6 +185,7 @@ type dueRound struct {
 
 func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
 	var round dueRound
+	var failures error
 	for index := range events {
 		event := events[index]
 		if !isPrepDue(event, now, lead) {
@@ -202,13 +197,14 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		}
 		answer, err := linkedMails(ctx, config, event, attendeeAddresses(raws[index].Event.Attendees))
 		if err != nil {
-			return dueRound{}, err
+			failures = errors.Join(failures, err)
+			continue
 		}
 		round.searched = round.searched || answer.searched
 		round.absent = append(round.absent, answer.absent...)
 		round.notices = append(round.notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
 	}
-	return round, nil
+	return round, failures
 }
 
 func (p *prepper) forgetAbsence(state string) error {
