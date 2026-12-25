@@ -14,16 +14,12 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
-	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
 const (
-	settingMailInstances = "mail_instances"
 	settingPrepMinutes   = "prep_minutes"
 	defaultPrepMinutes   = 30
 	maxPrepMinutes       = 720
-	maxLinkedMails       = 10
-	maxSearchedAttendees = 50
 	maxPreparedEvents    = 500
 	prepLedgerName       = "prep.json"
 	prepRefresh          = 10 * time.Minute
@@ -69,12 +65,6 @@ type prepper struct {
 	base    string
 	now     func() time.Time
 	windows map[string]windowCache
-}
-
-type linkedAnswer struct {
-	mails    []mailapi.MailMetadata
-	absent   []string
-	searched bool
 }
 
 func prepLead(config contracts.ConnectorConfig) (time.Duration, error) {
@@ -296,78 +286,6 @@ func prepKey(event calendarEvent) string {
 	return event.Calendar + "|" + event.ID + "|" + event.Start.UTC().Format(time.RFC3339)
 }
 
-func declaredMailInstances(settings contracts.PluginConfig) ([]contracts.ConnectorName, error) {
-	var names []contracts.ConnectorName
-	for _, raw := range strings.Split(settings.Get(settingMailInstances), ",") {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-		name, err := contracts.ParseConnectorName(raw)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, name)
-	}
-	return names, nil
-}
-
-func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, attendees []string) (linkedAnswer, error) {
-	instances, err := declaredMailInstances(config.Settings)
-	if err != nil {
-		return linkedAnswer{}, err
-	}
-	if len(instances) == 0 || len(attendees) == 0 || config.Peers == nil {
-		return linkedAnswer{}, nil
-	}
-	query := mailapi.MailSearchQuery{
-		Participants: attendees[:min(len(attendees), maxSearchedAttendees)],
-		Subject:      event.Title,
-		From:         event.Start.Add(-relatedMailWindow),
-		To:           event.Start,
-		Limit:        mailapi.MaxMailSearchResults,
-	}
-	var batches [][]mailapi.MailMetadata
-	var absent []string
-	for _, instance := range instances {
-		found, err := searchMail(ctx, config.Peers, instance, query)
-		if errors.Is(err, contracts.ErrPeerAbsent) {
-			absent = append(absent, instance.String())
-			continue
-		}
-		if err != nil {
-			return linkedAnswer{}, err
-		}
-		batches = append(batches, found)
-	}
-	var related []mailapi.MailMetadata
-	for _, mail := range mailapi.MergeMailMetadata(batches, mailapi.MaxMailSearchResults) {
-		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
-			related = append(related, mail)
-		}
-	}
-	return linkedAnswer{mails: related[:min(len(related), maxLinkedMails)], absent: absent, searched: true}, nil
-}
-
-var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
-
-func searchMail(ctx context.Context, peers contracts.PeerResolver, instance contracts.ConnectorName, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
-	peer, err := peers.Peer(ctx, instance)
-	if err != nil {
-		return nil, err
-	}
-	searcher, ok := peer.(mailapi.MetadataSearcher)
-	if !ok {
-		return nil, errNotMailSearcher
-	}
-	return searcher.SearchMailMetadata(ctx, query)
-}
-
-func summaryOf(mail mailapi.MailMetadata) mailSummary {
-	participants := append([]string{mail.From}, mail.Recipients...)
-	return mailSummary{Thread: mail.Thread, Subject: mail.Subject, Participants: participants, Date: mail.Date}
-}
-
 func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, absentNow []string) []contracts.OperatorNotice {
 	if len(absentNow) == 0 {
 		return nil
@@ -384,17 +302,6 @@ func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, 
 		})
 	}
 	return notices
-}
-
-func attendeeAddresses(raws []json.RawMessage) []string {
-	var addresses []string
-	for _, raw := range raws {
-		attendee, err := decodeAttendee(raw)
-		if err == nil && validEmail(attendee.Email) {
-			addresses = append(addresses, attendee.Email)
-		}
-	}
-	return addresses
 }
 
 func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {

@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -20,7 +19,6 @@ const (
 	sendUpdatesAll   = "all"
 	paramSendUpdates = "sendUpdates"
 	maxInvitees      = 50
-	maxEmailBytes    = 254
 )
 
 var (
@@ -182,10 +180,10 @@ func (s *service) bookEvent(ctx context.Context, calendar, title string, win win
 	if err != nil {
 		return booking{}, err
 	}
-	return booking{Event: event, Invitees: addresses}, nil
+	return booking{Event: event, Invitees: addressTexts(addresses)}, nil
 }
 
-func (s *service) keepBooked(ctx context.Context, calendar string, existing calendarEvent, addresses []string) (booking, error) {
+func (s *service) keepBooked(ctx context.Context, calendar string, existing calendarEvent, addresses []emailAddress) (booking, error) {
 	result, err := s.inviteParsed(ctx, calendar, existing.ID, addresses)
 	if err != nil {
 		return booking{}, err
@@ -193,10 +191,10 @@ func (s *service) keepBooked(ctx context.Context, calendar string, existing cale
 	return booking{Event: existing, Invitees: result.Invitees, Kept: true}, nil
 }
 
-func attendeesOf(addresses []string) []attendee {
+func attendeesOf(addresses []emailAddress) []attendee {
 	attendees := make([]attendee, 0, len(addresses))
 	for _, address := range addresses {
-		attendees = append(attendees, attendee{Email: address})
+		attendees = append(attendees, attendee{Email: address.String()})
 	}
 	return attendees
 }
@@ -247,7 +245,7 @@ func (s *service) inviteAttendees(ctx context.Context, calendar, eventID string,
 	return s.inviteParsed(ctx, calendar, eventID, addresses)
 }
 
-func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, addresses []string) (invitation, error) {
+func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, addresses []emailAddress) (invitation, error) {
 	endpoint := calendarEventsPath(calendar) + "/" + url.PathEscape(eventID)
 	current, err := s.fetchEvent(ctx, endpoint)
 	if err != nil {
@@ -288,14 +286,14 @@ func overlapsBusy(events []calendarEvent, occupations []contracts.Occupation, wi
 	return false
 }
 
-func parseInvitees(raw []string) ([]string, error) {
+func parseInvitees(raw []string) ([]emailAddress, error) {
 	if len(raw) == 0 || len(raw) > maxInvitees {
 		return nil, ErrInviteeInvalid
 	}
-	addresses := make([]string, 0, len(raw))
+	addresses := make([]emailAddress, 0, len(raw))
 	for _, candidate := range raw {
-		address := strings.TrimSpace(candidate)
-		if !validEmail(address) {
+		address, err := parseEmailAddress(strings.TrimSpace(candidate))
+		if err != nil {
 			return nil, ErrInviteeInvalid
 		}
 		if !slices.Contains(addresses, address) {
@@ -305,26 +303,12 @@ func parseInvitees(raw []string) ([]string, error) {
 	return addresses, nil
 }
 
-func validEmail(address string) bool {
-	if address == "" || len(address) > maxEmailBytes {
-		return false
-	}
-	if strings.ContainsFunc(address, func(char rune) bool {
-		return unicode.IsSpace(char) || unicode.IsControl(char)
-	}) {
-		return false
-	}
-	local, domain, found := strings.Cut(address, "@")
-	return found && local != "" && strings.Contains(domain, ".") && !strings.Contains(domain, "@") &&
-		!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
-}
-
 type attendeeMerge struct {
 	attendees []json.RawMessage
 	added     bool
 }
 
-func addAttendees(current []json.RawMessage, addresses []string) (attendeeMerge, error) {
+func addAttendees(current []json.RawMessage, addresses []emailAddress) (attendeeMerge, error) {
 	merged := attendeeMerge{attendees: slices.Clone(current)}
 	known, err := attendeeEmails(current)
 	if err != nil {
@@ -332,16 +316,16 @@ func addAttendees(current []json.RawMessage, addresses []string) (attendeeMerge,
 	}
 	for _, address := range addresses {
 		if slices.ContainsFunc(known, func(email string) bool {
-			return strings.EqualFold(email, address)
+			return strings.EqualFold(email, address.String())
 		}) {
 			continue
 		}
-		raw, marshalErr := json.Marshal(attendee{Email: address})
+		raw, marshalErr := json.Marshal(attendee{Email: address.String()})
 		if marshalErr != nil {
 			return attendeeMerge{}, marshalErr
 		}
 		merged.attendees = append(merged.attendees, raw)
-		known = append(known, address)
+		known = append(known, address.String())
 		merged.added = true
 	}
 	return merged, nil

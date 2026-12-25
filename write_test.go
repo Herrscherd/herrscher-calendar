@@ -218,7 +218,7 @@ func TestInviteSkipsTheWriteWhenEveryoneIsAlreadyInvited(t *testing.T) {
 }
 
 func TestInviteRefusesMalformedAddressesWithoutCallingTheService(t *testing.T) {
-	for _, bad := range []string{"", "pas-une-adresse", "a@b", "a b@example.com", "a@@example.com", "@example.com"} {
+	for _, bad := range []string{"", "pas-une-adresse", "a@b", "a b@example.com", "a@@example.com", "@example.com", "ana@x..test", "a(b)@example.com"} {
 		var calls []recordedCall
 		service := recordCalls(t, &calls, func(writer http.ResponseWriter, _ *http.Request) {
 			reply(t, writer, `{}`)
