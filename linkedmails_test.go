@@ -41,11 +41,16 @@ func (t *peerTable) Peer(_ context.Context, name contracts.ConnectorName) (any, 
 	return value, nil
 }
 
+func mustGuests(t *testing.T, people ...string) meetingGuests {
+	t.Helper()
+	return meetingGuests{people: mustAddresses(t, people...)}
+}
+
 func TestNoDeclaredMailInstanceMeansNoCall(t *testing.T) {
 	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
 	config := prepConfig(t, nil, peers)
 	event := calendarEvent{Title: "Point budget", Start: time.Now().Add(10 * time.Minute)}
-	answer, err := linkedMails(context.Background(), config, event, mustAddresses(t, "ana@example.test"))
+	answer, err := linkedMails(context.Background(), config, event, mustGuests(t, "ana@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails without a declared instance: %v", err)
 	}
@@ -63,7 +68,7 @@ func TestLinkedMailsAskTheDeclaredInstanceAndKeepOnlyRelatedMail(t *testing.T) {
 	peers := &peerTable{peers: map[string]any{"gmail": gmail}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
 	event := calendarEvent{Title: "Re: Point  Budget", Start: start}
-	answer, err := linkedMails(context.Background(), config, event, mustAddresses(t, "ana@example.test", "op@example.test"))
+	answer, err := linkedMails(context.Background(), config, event, mustGuests(t, "ana@example.test", "op@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
@@ -82,7 +87,7 @@ func TestAMeetingWithoutAttendeesSearchesNoMail(t *testing.T) {
 	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
 	event := calendarEvent{Title: "Point budget", Start: time.Now().Add(10 * time.Minute)}
-	answer, err := linkedMails(t.Context(), config, event, nil)
+	answer, err := linkedMails(t.Context(), config, event, meetingGuests{})
 	if err != nil {
 		t.Fatalf("linkedMails without attendees: %v", err)
 	}
@@ -95,7 +100,7 @@ func TestAMeetingTitledWithReplyPrefixesOnlySearchesNoMail(t *testing.T) {
 	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
 	event := calendarEvent{Title: "Re: Fwd:", Start: time.Now().Add(10 * time.Minute)}
-	answer, err := linkedMails(t.Context(), config, event, mustAddresses(t, "ana@example.test"))
+	answer, err := linkedMails(t.Context(), config, event, mustGuests(t, "ana@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails without a subject: %v", err)
 	}
@@ -135,7 +140,7 @@ func TestUnrelatedMailsNeverCrowdOutTheLinkedOnes(t *testing.T) {
 		})
 	}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, &peerTable{peers: map[string]any{"gmail": &mailPeer{found: found}}})
-	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, mustAddresses(t, "ana@example.test", "op@example.test"))
+	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, mustGuests(t, "ana@example.test", "op@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
@@ -158,7 +163,7 @@ func TestALinkedMailIsFoundBehindAFullAnswerFromAnotherInstance(t *testing.T) {
 		"work":  &mailPeer{found: []mailapi.MailMetadata{linked}},
 	}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail,work"}, peers)
-	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, mustAddresses(t, "ana@example.test"))
+	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, mustGuests(t, "ana@example.test"))
 	if err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
@@ -185,16 +190,120 @@ func TestMergedMailsAppearOnceNewestFirst(t *testing.T) {
 func TestTheSearchNamesAtMostFiftyAttendees(t *testing.T) {
 	gmail := &mailPeer{}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, &peerTable{peers: map[string]any{"gmail": gmail}})
-	guests := make([]string, 0, 51)
-	for index := range 51 {
-		guests = append(guests, fmt.Sprintf("guest%d@example.test", index))
-	}
+	guests := guestNames(51)
 	event := calendarEvent{Title: "Point budget", Start: time.Now().Add(10 * time.Minute)}
-	if _, err := linkedMails(t.Context(), config, event, mustAddresses(t, guests...)); err != nil {
+	if _, err := linkedMails(t.Context(), config, event, mustGuests(t, guests...)); err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
 	if len(gmail.queries) != 1 || !slices.Equal(gmail.queries[0].Participants, guests[:50]) {
 		t.Fatalf("queries = %+v, want one search naming the first 50 attendees", gmail.queries)
+	}
+}
+
+func TestARoomIsNeverSearchedButMayReceiveALinkedMail(t *testing.T) {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	guests := guestsOf(googleEvent{Attendees: []json.RawMessage{
+		json.RawMessage(`{"email":"salle@resource.example.test","resource":true}`),
+		json.RawMessage(`{"email":"ana@example.test"}`),
+	}})
+	gmail := &mailPeer{found: []mailapi.MailMetadata{
+		{ID: "m1", Subject: "Point budget", From: "ana@example.test", Recipients: []string{"salle@resource.example.test"}, Date: start.Add(-time.Hour)},
+	}}
+	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, &peerTable{peers: map[string]any{"gmail": gmail}})
+	answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, guests)
+	if err != nil {
+		t.Fatalf("linkedMails: %v", err)
+	}
+	if len(gmail.queries) != 1 || !slices.Equal(gmail.queries[0].Participants, []string{"ana@example.test"}) {
+		t.Fatalf("queries = %+v, want one search naming the person alone", gmail.queries)
+	}
+	if len(answer.mails) != 1 {
+		t.Fatalf("linked mails = %+v, want the mail copied to the room", answer.mails)
+	}
+}
+
+func guestNames(count int) []string {
+	names := make([]string, 0, count)
+	for index := range count {
+		names = append(names, fmt.Sprintf("guest%d@example.test", index))
+	}
+	return names
+}
+
+func mailsFrom(sender string, count int, last time.Time) []mailapi.MailMetadata {
+	mails := make([]mailapi.MailMetadata, 0, count)
+	for index := range count {
+		mails = append(mails, mailapi.MailMetadata{
+			ID: fmt.Sprintf("mail%d", index), Subject: "Point budget", From: sender, Date: last.Add(-time.Duration(index) * time.Minute),
+		})
+	}
+	return mails
+}
+
+func TestASearchThatCannotCoverEverythingIsPartial(t *testing.T) {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	guest := "guest0@example.test"
+	fifty := mustGuests(t, guestNames(maxSearchedAttendees)...)
+	withRooms := fifty
+	withRooms.rooms = mustAddresses(t, "salle@resource.example.test")
+	omitted := mustGuests(t, guest)
+	omitted.omitted = true
+	cases := map[string]struct {
+		guests  meetingGuests
+		found   []mailapi.MailMetadata
+		partial bool
+	}{
+		"fifty people and a room":      {guests: withRooms},
+		"one person too many":          {guests: mustGuests(t, guestNames(maxSearchedAttendees+1)...), partial: true},
+		"guests omitted by the source": {guests: omitted, partial: true},
+		"as many mails as are kept":    {guests: fifty, found: mailsFrom(guest, maxLinkedMails, start.Add(-time.Hour))},
+		"more mails than are kept":     {guests: fifty, found: mailsFrom(guest, maxLinkedMails+1, start.Add(-time.Hour)), partial: true},
+		"a full answer of strangers":   {guests: fifty, found: mailsFrom("stranger@example.test", mailapi.MaxMailSearchResults, start.Add(-time.Hour)), partial: true},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{found: test.found}}}
+			config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
+			answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, test.guests)
+			if err != nil {
+				t.Fatalf("linkedMails: %v", err)
+			}
+			if !answer.searched || answer.partial != test.partial {
+				t.Fatalf("searched %v, partial %v, want a search with partial %v", answer.searched, answer.partial, test.partial)
+			}
+		})
+	}
+}
+
+func TestTheNoticeSaysWhenItsSearchWasPartial(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	link := sessionLink{Event: "primary|m1", Session: "revue"}
+	cases := map[string]struct {
+		instances string
+		links     []sessionLink
+		key       string
+	}{
+		"no search":                    {key: keyMeetingPrep},
+		"partial search":               {instances: "gmail", key: keyPartialPrep},
+		"partial search and a session": {instances: "gmail", links: []sessionLink{link}, key: keyPartialPrepLinked},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			prep, calendar, _, config := newPrepRig(t, now)
+			meeting := timedMeeting("m1", "Point budget", now.Add(20*time.Minute))
+			meeting.Attendees = []json.RawMessage{json.RawMessage(`{"email":"ana@example.test"}`)}
+			meeting.AttendeesOmitted = true
+			calendar.set(meeting)
+			config.Settings.Settings = map[string]string{settingMailInstances: test.instances}
+			config.Peers = &peerTable{peers: map[string]any{"gmail": &mailPeer{}}}
+			if err := prep.save(instanceDir(config.Dir, config.Instance), prepLedgerDocument{Links: test.links}); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			notices := mustDue(t, prep, config)
+			if len(notices) != 1 || notices[0].Key != test.key {
+				t.Fatalf("notices = %+v, want one notice with the key %s", notices, test.key)
+			}
+		})
 	}
 }
 
@@ -253,7 +362,7 @@ func TestAMailBetweenTheOperatorAndAnAttendeeIsCountedInTheNotice(t *testing.T) 
 func TestAnAbsentDeclaredInstanceIsReportedBesideTheResults(t *testing.T) {
 	peers := &peerTable{peers: make(map[string]any)}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail-old"}, peers)
-	answer, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, mustAddresses(t, "ana@example.test"))
+	answer, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, mustGuests(t, "ana@example.test"))
 	if err != nil {
 		t.Fatalf("an absent instance must not fail the preparation: %v", err)
 	}
@@ -266,7 +375,7 @@ func TestAnUnlistedInstanceIsNeverQueried(t *testing.T) {
 	other := &mailPeer{}
 	peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{}, "autre": other}}
 	config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
-	if _, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, mustAddresses(t, "ana@example.test")); err != nil {
+	if _, err := linkedMails(context.Background(), config, calendarEvent{Title: "Point", Start: time.Now().Add(time.Minute)}, mustGuests(t, "ana@example.test")); err != nil {
 		t.Fatalf("linkedMails: %v", err)
 	}
 	if len(peers.asked) != 1 || peers.asked[0] != "gmail" || len(other.queries) != 0 {
