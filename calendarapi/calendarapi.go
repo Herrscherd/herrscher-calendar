@@ -25,6 +25,10 @@ var (
 	ErrFreeSlotLimit = errors.New("a free slot search asks for between 1 and the maximum number of slots")
 	// ErrFreeSlotBusy reports a search given a busy period that does not end after it starts.
 	ErrFreeSlotBusy = errors.New("a busy period of a free slot search ends after it starts")
+	// ErrFreeSlotAccess reports that the account refuses its calendars: the operator signs in again or restores the rights.
+	ErrFreeSlotAccess = errors.New("the calendar account refuses to have its calendars read")
+	// ErrFreeSlotUnavailable reports any other failure to read the calendars: the same search may succeed later.
+	ErrFreeSlotUnavailable = errors.New("the calendars cannot be read for now")
 )
 
 // Period is a span of time, from Start included to End excluded.
@@ -64,13 +68,16 @@ func (q FreeSlotQuery) Validate() error {
 	return nil
 }
 
-// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in chronological order, dated in the location of From. Each one runs from one busy period to the next, clipped to the window, so it may be longer than the minimum. Partial is true when a calendar could not be read, so a slot may be taken in that calendar.
+// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in chronological order, dated in the location of From. Each one runs from one busy period to the next, clipped to the window, so it may be longer than the minimum.
 type FreeSlots struct {
-	Slots   []Period
+	Slots []Period
+	// Partial is true when a calendar was refused or unreadable while another was read, which is not an error: a slot may be taken in the one left out.
 	Partial bool
+	// SyncedAt is zero when the calendars were read for this search, and otherwise the time of the earlier reading the answer comes from.
+	SyncedAt time.Time
 }
 
-// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error.
+// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It fails with the error of Validate, the error of ctx, [ErrFreeSlotAccess] or [ErrFreeSlotUnavailable], and none names a calendar or a file.
 type FreeSlotFinder interface {
 	FindFreeSlots(ctx context.Context, query FreeSlotQuery) (FreeSlots, error)
 }
