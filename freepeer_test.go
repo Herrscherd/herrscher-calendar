@@ -267,14 +267,21 @@ func TestAnAnswerFromTheLocalCopyCarriesItsAge(t *testing.T) {
 	assertSlots(t, found.Slots, calendarapi.Period{Start: paris(t, 10, 12, 0), End: paris(t, 10, 13, 0)})
 }
 
-func TestACancelledSearchIsNotAnsweredFromTheLocalCopy(t *testing.T) {
+func TestAnEndedSearchIsNotAnsweredFromTheLocalCopy(t *testing.T) {
 	config := prepConfig(t, nil, nil)
 	query := morningQuery(t)
 	keepCopy(t, config, query)
-	ctx, cancel := context.WithCancel(t.Context())
+	finder := finderOf(t, closedServer(t), config)
+
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := finderOf(t, closedServer(t), config).FindFreeSlots(ctx, query)
+	_, err := finder.FindFreeSlots(cancelled, query)
 	assertFailure(t, err, context.Canceled)
+
+	expired, release := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer release()
+	_, err = finder.FindFreeSlots(expired, query)
+	assertFailure(t, err, context.DeadlineExceeded)
 }
 
 func TestAnUnreadableStateNeverShowsItsPathToAPeer(t *testing.T) {
