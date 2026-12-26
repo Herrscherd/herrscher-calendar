@@ -209,6 +209,14 @@ the forget. A sync that was in flight when the connector forgot the instance
 notices the new generation under the lock and writes nothing. `Holds` only reads
 whether the directory exists.
 
+## The calendarapi module
+
+`calendarapi` holds the types a peer needs to ask a calendar for free slots
+(`FreeSlotQuery`, `FreeSlots`, `Period` and `FreeSlotFinder`). It is a Go module
+of its own, versioned by its `calendarapi/vX.Y.Z` tags and without any
+dependency: a peer imports it without pulling the connector. An answer holds
+periods only, never a title, a participant or a calendar name.
+
 ## Desktop interface
 
 The plugin declares a read-only interface in `ui/ui.json`, embedded in the

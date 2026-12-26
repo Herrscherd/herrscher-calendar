@@ -30,3 +30,6 @@ jobs:
           cache: true
       - name: Tests that need no shell, on Windows
         run: go test -race ./...
+      - name: Tests of the calendarapi module, on Windows
+        working-directory: calendarapi
+        run: go test -race ./...
