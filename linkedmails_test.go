@@ -262,8 +262,9 @@ func TestASearchThatCannotCoverEverythingIsPartial(t *testing.T) {
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			peers := &peerTable{peers: map[string]any{"gmail": &mailPeer{found: test.found}}}
-			config := prepConfig(t, map[string]string{settingMailInstances: "gmail"}, peers)
+			sameMails := &mailPeer{found: test.found}
+			peers := &peerTable{peers: map[string]any{"gmail": sameMails, "work": sameMails}}
+			config := prepConfig(t, map[string]string{settingMailInstances: "gmail,work"}, peers)
 			answer, err := linkedMails(t.Context(), config, calendarEvent{Title: "Point budget", Start: start}, test.guests)
 			if err != nil {
 				t.Fatalf("linkedMails: %v", err)

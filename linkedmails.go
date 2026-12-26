@@ -30,7 +30,7 @@ type meetingGuests struct {
 	omitted bool
 }
 
-func (g meetingGuests) searched() []emailAddress {
+func (g meetingGuests) searchedPeople() []emailAddress {
 	return g.people[:min(len(g.people), maxSearchedAttendees)]
 }
 
@@ -60,7 +60,7 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		return linkedAnswer{}, nil
 	}
 	query := mailapi.MailSearchQuery{
-		Participants: addressTexts(guests.searched()),
+		Participants: addressTexts(guests.searchedPeople()),
 		Subject:      subject,
 		From:         event.Start.Add(-relatedMailWindow),
 		To:           event.Start,

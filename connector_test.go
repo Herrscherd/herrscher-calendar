@@ -183,6 +183,7 @@ func textKeys() []string {
 		"calendar.calendars.empty", "calendar.calendars.exposed", "calendar.calendars.hidden",
 		"calendar.events.empty", "calendar.events.all_day", "calendar.events.untitled",
 		"calendar.free.empty", "calendar.free.minutes", "calendar.data.snapshot",
+		keyReminderDue, keyMeetingPrep, keyMeetingPrepLinked, keyPartialPrep, keyPartialPrepLinked, keyMailAbsent,
 	}, errorKeys()...)
 }
 
