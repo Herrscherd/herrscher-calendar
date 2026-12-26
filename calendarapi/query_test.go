@@ -19,14 +19,19 @@ func TestValidateReportsWhatMakesAQueryUnusable(t *testing.T) {
 		"nothing busy":          {change: func(q *calendarapi.FreeSlotQuery) { q.Busy = nil }},
 		"longest window":        {change: func(q *calendarapi.FreeSlotQuery) { q.To = q.From.Add(calendarapi.MaxFreeSlotWindow) }},
 		"window without length": {change: func(q *calendarapi.FreeSlotQuery) { q.To = q.From }, want: calendarapi.ErrFreeSlotWindow},
+		"window reversed":       {change: func(q *calendarapi.FreeSlotQuery) { q.To = q.From.Add(-time.Hour) }, want: calendarapi.ErrFreeSlotWindow},
 		"window too long": {
 			change: func(q *calendarapi.FreeSlotQuery) { q.To = q.From.Add(calendarapi.MaxFreeSlotWindow + time.Nanosecond) },
 			want:   calendarapi.ErrFreeSlotWindowTooLong,
 		},
 		"no minimum":            {change: func(q *calendarapi.FreeSlotQuery) { q.Minimum = 0 }, want: calendarapi.ErrFreeSlotMinimum},
+		"negative minimum":      {change: func(q *calendarapi.FreeSlotQuery) { q.Minimum = -time.Minute }, want: calendarapi.ErrFreeSlotMinimum},
+		"shortest minimum":      {change: func(q *calendarapi.FreeSlotQuery) { q.Minimum = time.Nanosecond }},
+		"one slot":              {change: func(q *calendarapi.FreeSlotQuery) { q.Limit = 1 }},
 		"limit below one":       {change: func(q *calendarapi.FreeSlotQuery) { q.Limit = 0 }, want: calendarapi.ErrFreeSlotLimit},
 		"limit above the bound": {change: func(q *calendarapi.FreeSlotQuery) { q.Limit = calendarapi.MaxFreeSlots + 1 }, want: calendarapi.ErrFreeSlotLimit},
-		"busy without length":   {change: func(q *calendarapi.FreeSlotQuery) { q.Busy[0].End = q.Busy[0].Start }, want: calendarapi.ErrFreeSlotBusy},
+		"busy reversed":         {change: func(q *calendarapi.FreeSlotQuery) { q.Busy[1].End = q.Busy[1].Start.Add(-time.Minute) }, want: calendarapi.ErrFreeSlotBusy},
+		"busy without length":   {change: func(q *calendarapi.FreeSlotQuery) { q.Busy[1].End = q.Busy[1].Start }, want: calendarapi.ErrFreeSlotBusy},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -35,7 +40,7 @@ func TestValidateReportsWhatMakesAQueryUnusable(t *testing.T) {
 				From:    from,
 				To:      from.Add(time.Hour),
 				Minimum: time.Minute,
-				Busy:    []calendarapi.Period{{Start: from, End: from.Add(time.Minute)}},
+				Busy:    []calendarapi.Period{{Start: from, End: from.Add(time.Minute)}, {Start: from, End: from.Add(time.Minute)}},
 				Limit:   calendarapi.MaxFreeSlots,
 			}
 			test.change(&query)
