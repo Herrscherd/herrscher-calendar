@@ -1,4 +1,4 @@
-// Package calendarapi holds the free slot types that a calendar connector offers its peers.
+// Package calendarapi holds the types a peer needs to ask a calendar for free slots.
 package calendarapi
 
 import (
