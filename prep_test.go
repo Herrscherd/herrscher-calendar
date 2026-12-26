@@ -135,8 +135,9 @@ func TestPreparationIsNotRepostedOnceAcknowledged(t *testing.T) {
 	config := prepConfig(t, nil, nil)
 	makeStateDir(t, instanceDir(config.Dir, config.Instance))
 	var prep prepper
-	key := prepKey(calendarEvent{Calendar: "primary", ID: "e1", Start: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)})
-	if err := prep.recordAnnouncements(instanceDir(config.Dir, config.Instance), []string{key}); err != nil {
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	key := prepKey(calendarEvent{Calendar: "primary", ID: "e1", Start: start})
+	if err := prep.recordAnnouncements(instanceDir(config.Dir, config.Instance), start.Add(-time.Hour), []string{key}); err != nil {
 		t.Fatalf("recordAnnouncements: %v", err)
 	}
 	if err := prep.acknowledge(context.Background(), config, nil, []string{prepPrefix + key, absentPrefix + "gmail-old"}); err != nil {

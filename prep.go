@@ -58,10 +58,11 @@ type windowCache struct {
 }
 
 type prepper struct {
-	mu      sync.Mutex
-	base    string
-	now     func() time.Time
-	windows map[string]windowCache
+	mu         sync.Mutex
+	base       string
+	now        func() time.Time
+	windows    map[string]windowCache
+	unrecorded map[string][]string
 }
 
 func prepLead(config contracts.ConnectorConfig) (time.Duration, error) {
@@ -133,9 +134,10 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil {
 		return nil, err
 	}
+	recordErr := p.recordAnnouncements(state, now, nil)
 	ledger, err := p.reconcile(state, now, present)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(recordErr, err)
 	}
 	var notices []contracts.OperatorNotice
 	for _, key := range ledger.Withdrawing {
@@ -143,13 +145,9 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	}
 	round, searchErr := dueMeetings(ctx, config, raws, events, ledger, now, lead)
 	notices = append(notices, round.notices...)
-	announceErr := p.recordAnnouncements(state, round.announced)
+	announceErr := p.recordAnnouncements(state, now, round.announced)
 	absent, absenceErr := p.absenceNotices(state, config, ledger, round)
 	return append(notices, absent...), errors.Join(searchErr, announceErr, absenceErr)
-}
-
-func (p *prepper) recordAnnouncements(state string, keys []string) error {
-	return p.update(state, func(ledger *prepLedgerDocument) bool { return ledger.announce(keys) })
 }
 
 func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
@@ -434,25 +432,4 @@ func sessionLinkOf(account *service, call contracts.OperationCall) (sessionLink,
 		return sessionLink{}, ErrLinkSession
 	}
 	return sessionLink{Event: eventOf(meeting), Session: session}, nil
-}
-
-func (p *prepper) update(state string, edit func(*prepLedgerDocument) bool) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	ledger, err := p.load(state)
-	if err != nil {
-		return err
-	}
-	if !edit(&ledger) {
-		return nil
-	}
-	return p.save(state, ledger)
-}
-
-func (p *prepper) load(state string) (prepLedgerDocument, error) {
-	return loadLedger[prepLedgerDocument](state, prepLedgerName)
-}
-
-func (p *prepper) save(state string, ledger prepLedgerDocument) error {
-	return saveLedger(state, prepLedgerName, ledger)
 }

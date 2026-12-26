@@ -199,3 +199,32 @@ func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsSettledOnceItCan(t *testi
 		t.Fatalf("round after the acknowledgement = %+v, want nothing", after)
 	}
 }
+
+func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsWithdrawnOnceCancelled(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	state := instanceDir(config.Dir, config.Instance)
+	if err := os.RemoveAll(state); err != nil {
+		t.Fatalf("remove the state directory: %v", err)
+	}
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(25*time.Minute)))
+	announced, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if !errors.Is(err, ErrNoStateDir) || len(announced) != 1 {
+		t.Fatalf("round without a state directory = %+v, %v, want the notice and ErrNoStateDir", announced, err)
+	}
+
+	calendar.set()
+	prep.now = func() time.Time { return now.Add(prepRefresh) }
+	if early, err := prep.due(t.Context(), config, tokenSecrets(t)); !errors.Is(err, ErrNoStateDir) || len(early) != 0 {
+		t.Fatalf("round after the cancellation, still without a directory = %+v, %v, want ErrNoStateDir alone", early, err)
+	}
+	makeStateDir(t, state)
+	withdrawn := mustDue(t, prep, config)
+	if len(withdrawn) != 1 || withdrawn[0].ID != announced[0].ID || !withdrawn[0].Withdraw {
+		t.Fatalf("round once the directory exists = %+v, want the withdrawal of %s", withdrawn, announced[0].ID)
+	}
+	mustAcknowledge(t, prep, config, withdrawn[0].ID)
+	if after := mustDue(t, prep, config); len(after) != 0 {
+		t.Fatalf("round after the acknowledgement = %+v, want nothing", after)
+	}
+}
