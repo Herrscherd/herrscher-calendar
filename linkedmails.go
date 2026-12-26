@@ -3,7 +3,6 @@ package calendar
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -22,6 +21,17 @@ type linkedAnswer struct {
 	mails    []mailapi.MailMetadata
 	absent   []string
 	searched bool
+	partial  bool
+}
+
+type meetingGuests struct {
+	people  []emailAddress
+	rooms   []emailAddress
+	omitted bool
+}
+
+func (g meetingGuests) searchedPeople() []emailAddress {
+	return g.people[:min(len(g.people), maxSearchedAttendees)]
 }
 
 func declaredMailInstances(settings contracts.PluginConfig) ([]contracts.ConnectorName, error) {
@@ -40,22 +50,23 @@ func declaredMailInstances(settings contracts.PluginConfig) ([]contracts.Connect
 	return names, nil
 }
 
-func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, attendees []emailAddress) (linkedAnswer, error) {
+func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, guests meetingGuests) (linkedAnswer, error) {
 	instances, err := declaredMailInstances(config.Settings)
 	if err != nil {
 		return linkedAnswer{}, err
 	}
 	subject := normalizeSubject(event.Title)
-	if len(instances) == 0 || len(attendees) == 0 || subject == "" || config.Peers == nil {
+	if len(instances) == 0 || len(guests.people) == 0 || subject == "" || config.Peers == nil {
 		return linkedAnswer{}, nil
 	}
 	query := mailapi.MailSearchQuery{
-		Participants: addressTexts(attendees[:min(len(attendees), maxSearchedAttendees)]),
+		Participants: addressTexts(guests.searchedPeople()),
 		Subject:      subject,
 		From:         event.Start.Add(-relatedMailWindow),
 		To:           event.Start,
 		Limit:        mailapi.MaxMailSearchResults,
 	}
+	partial := guests.omitted || len(guests.people) > maxSearchedAttendees
 	var batches [][]mailapi.MailMetadata
 	var absent []string
 	for _, instance := range instances {
@@ -67,15 +78,22 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 		if err != nil {
 			return linkedAnswer{}, err
 		}
+		partial = partial || len(found) == query.Limit
 		batches = append(batches, found)
 	}
+	invited := slices.Concat(guests.people, guests.rooms)
 	var related []mailapi.MailMetadata
 	for _, mail := range mergeMails(batches) {
-		if isRelatedMail(event.Start, event.Title, attendees, summaryOf(mail)) {
+		if isRelatedMail(event.Start, event.Title, invited, summaryOf(mail)) {
 			related = append(related, mail)
 		}
 	}
-	return linkedAnswer{mails: related[:min(len(related), maxLinkedMails)], absent: absent, searched: true}, nil
+	return linkedAnswer{
+		mails:    related[:min(len(related), maxLinkedMails)],
+		absent:   absent,
+		searched: true,
+		partial:  partial || len(related) > maxLinkedMails,
+	}, nil
 }
 
 var errNotMailSearcher = errors.New("the peer declared as a mail instance does not search mail")
@@ -114,9 +132,9 @@ func summaryOf(mail mailapi.MailMetadata) mailSummary {
 	return mailSummary{Subject: mail.Subject, Participants: participants, Date: mail.Date}
 }
 
-func attendeeAddresses(raws []json.RawMessage) []emailAddress {
-	var addresses []emailAddress
-	for _, raw := range raws {
+func guestsOf(event googleEvent) meetingGuests {
+	guests := meetingGuests{omitted: event.AttendeesOmitted}
+	for _, raw := range event.Attendees {
 		attendee, err := decodeAttendee(raw)
 		if err != nil {
 			continue
@@ -125,7 +143,11 @@ func attendeeAddresses(raws []json.RawMessage) []emailAddress {
 		if err != nil {
 			continue
 		}
-		addresses = append(addresses, address)
+		if attendee.Resource {
+			guests.rooms = append(guests.rooms, address)
+			continue
+		}
+		guests.people = append(guests.people, address)
 	}
-	return addresses
+	return guests
 }
