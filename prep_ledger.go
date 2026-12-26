@@ -7,20 +7,24 @@ import (
 
 func (p *prepper) recordAnnouncements(state string, now time.Time, keys []string) error {
 	p.expectRecorded(state, now, keys)
-	return p.updateAnnounced(state, func(*prepLedgerDocument) bool { return false })
+	return p.updateWithUnrecorded(state, func(*prepLedgerDocument) bool { return false })
 }
 
 func (p *prepper) expectRecorded(state string, now time.Time, keys []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	announced := slices.DeleteFunc(slices.Concat(p.unrecorded[state], keys), func(key string) bool { return !startsAfter(key, now) })
+	if len(announced) == 0 {
+		delete(p.unrecorded, state)
+		return
+	}
 	if p.unrecorded == nil {
 		p.unrecorded = make(map[string][]string)
 	}
-	announced := slices.DeleteFunc(slices.Concat(p.unrecorded[state], keys), func(key string) bool { return !startsAfter(key, now) })
 	p.unrecorded[state] = slices.Compact(slices.Sorted(slices.Values(announced)))
 }
 
-func (p *prepper) updateAnnounced(state string, edit func(*prepLedgerDocument) bool) error {
+func (p *prepper) updateWithUnrecorded(state string, edit func(*prepLedgerDocument) bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	err := p.updateLocked(state, func(ledger *prepLedgerDocument) bool {

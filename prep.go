@@ -134,10 +134,9 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil {
 		return nil, err
 	}
-	recordErr := p.recordAnnouncements(state, now, nil)
 	ledger, err := p.reconcile(state, now, present)
 	if err != nil {
-		return nil, errors.Join(recordErr, err)
+		return nil, err
 	}
 	var notices []contracts.OperatorNotice
 	for _, key := range ledger.Withdrawing {
@@ -226,15 +225,14 @@ func (l *prepLedgerDocument) advance(now time.Time, present map[string]bool) boo
 	announcing, prepared := len(l.Announcing), len(l.Prepared)
 	started := func(key string) bool { return !startsAfter(key, now) }
 	absent := func(key string) bool { return !present[key] }
-	for _, list := range []*[]string{&l.Announcing, &l.Prepared} {
-		*list = slices.DeleteFunc(*list, started)
-		for _, key := range *list {
-			if absent(key) {
-				l.Withdrawing = append(l.Withdrawing, key)
-			}
+	l.Announcing = slices.DeleteFunc(l.Announcing, started)
+	l.Prepared = slices.DeleteFunc(l.Prepared, started)
+	for _, key := range l.Prepared {
+		if absent(key) {
+			l.Withdrawing = append(l.Withdrawing, key)
 		}
-		*list = slices.DeleteFunc(*list, absent)
 	}
+	l.Prepared = slices.DeleteFunc(l.Prepared, absent)
 	return len(l.Announcing) != announcing || len(l.Prepared) != prepared
 }
 
@@ -325,7 +323,7 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 	if config.Dir == "" || len(ids) == 0 {
 		return nil
 	}
-	return p.updateAnnounced(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
+	return p.updateWithUnrecorded(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
 		for _, noticeID := range ids {
 			if acknowledge, ok := prepAcknowledgement(noticeID); ok {
 				acknowledge(ledger)

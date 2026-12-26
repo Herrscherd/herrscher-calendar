@@ -122,7 +122,7 @@ func TestAWithdrawalAcknowledgedAgainDoesNotSilenceAMeetingThatComesBack(t *test
 	}
 }
 
-func TestAnAnnouncementPostedButNeverAcknowledgedIsWithdrawnOnceCancelled(t *testing.T) {
+func TestAMeetingCancelledBeforeItsAnnouncementIsAcknowledgedIsWithdrawnOnceItIs(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	prep, calendar, clock, config := newPrepRig(t, now)
 	calendar.set(timedMeeting("m1", "Point budget", now.Add(25*time.Minute)))
@@ -132,8 +132,12 @@ func TestAnAnnouncementPostedButNeverAcknowledgedIsWithdrawnOnceCancelled(t *tes
 	}
 	clock.now = now.Add(10 * time.Minute)
 	calendar.set()
+	if early := mustDue(t, prep, config); len(early) != 0 {
+		t.Fatalf("round before the acknowledgement = %+v, want nothing: the host may have posted no message", early)
+	}
+	mustAcknowledge(t, prep, config, announced[0].ID)
 	if ids := withdrawnIDs(mustDue(t, prep, config)); !slices.Equal(ids, []string{announced[0].ID}) {
-		t.Fatalf("withdrawn once cancelled = %v, want [%s]", ids, announced[0].ID)
+		t.Fatalf("withdrawn once acknowledged = %v, want [%s]", ids, announced[0].ID)
 	}
 }
 
@@ -200,7 +204,7 @@ func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsSettledOnceItCan(t *testi
 	}
 }
 
-func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsWithdrawnOnceCancelled(t *testing.T) {
+func TestAMeetingCancelledBeforeItsLedgerCanBeWrittenIsWithdrawnOnceAcknowledged(t *testing.T) {
 	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 	prep, calendar, _, config := newPrepRig(t, now)
 	state := instanceDir(config.Dir, config.Instance)
@@ -219,9 +223,10 @@ func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsWithdrawnOnceCancelled(t 
 		t.Fatalf("round after the cancellation, still without a directory = %+v, %v, want ErrNoStateDir alone", early, err)
 	}
 	makeStateDir(t, state)
+	mustAcknowledge(t, prep, config, announced[0].ID)
 	withdrawn := mustDue(t, prep, config)
 	if len(withdrawn) != 1 || withdrawn[0].ID != announced[0].ID || !withdrawn[0].Withdraw {
-		t.Fatalf("round once the directory exists = %+v, want the withdrawal of %s", withdrawn, announced[0].ID)
+		t.Fatalf("round once the announcement is acknowledged = %+v, want the withdrawal of %s", withdrawn, announced[0].ID)
 	}
 	mustAcknowledge(t, prep, config, withdrawn[0].ID)
 	if after := mustDue(t, prep, config); len(after) != 0 {
