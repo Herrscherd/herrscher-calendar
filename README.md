@@ -227,7 +227,14 @@ participant or a calendar name.
 the slots of the other calendars instead, with `Partial` set to true: a slot may
 then be taken in the calendar that is missing. When no calendar can be read, or
 when the failure concerns the whole account (access refused, quota spent,
-service unreachable without a usable local copy), the search fails.
+service unreachable without a usable local copy), the search fails. The peer
+learns only whether the operator has to restore the access
+(`ErrFreeSlotAccess`) or whether the same search may succeed later
+(`ErrFreeSlotUnavailable`), never a path or a calendar name. An answer taken
+from the local copy carries the time of that copy in `SyncedAt`.
+
+A search reads every exposed calendar again, like `free`: it costs one call per
+calendar and per page of events, on the quota of the account.
 
 A search never calls a peer in turn, so a calendar and a mail connector may
 declare each other.

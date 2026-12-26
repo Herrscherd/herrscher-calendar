@@ -1,9 +1,11 @@
 package calendar
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,6 +98,9 @@ func TestAPeerFindsTheSlotsThatFreeAnswers(t *testing.T) {
 	}
 	if found.Partial {
 		t.Fatal("the answer is partial though every calendar was read")
+	}
+	if !found.SyncedAt.IsZero() {
+		t.Fatalf("SyncedAt = %v though the calendars were read for this search", found.SyncedAt)
 	}
 	assertSlots(t, found.Slots,
 		calendarapi.Period{Start: paris(t, 10, 8, 0), End: paris(t, 10, 9, 0)},
@@ -196,25 +201,90 @@ func TestFreeRefusesToAnswerWithoutOneOfItsCalendars(t *testing.T) {
 	}
 }
 
+func keepCopy(t *testing.T, config contracts.ConnectorConfig, query calendarapi.FreeSlotQuery, events ...rawEvent) time.Time {
+	t.Helper()
+	state := instanceDir(config.Dir, config.Instance)
+	makeStateDir(t, state)
+	snap := snapshot{SyncedAt: time.Now(), From: query.From, To: query.To, Complete: true, Events: events}
+	if err := writeSnapshot(state, snap); err != nil {
+		t.Fatalf("writeSnapshot: %v", err)
+	}
+	return snap.SyncedAt
+}
+
+func assertFailure(t *testing.T, got, want error) {
+	t.Helper()
+	if !errors.Is(got, want) || got.Error() != want.Error() {
+		t.Fatalf("err = %v, want exactly %v", got, want)
+	}
+}
+
 func TestAPeerGetsNoAnswerWhenTheAccountCannotBeRead(t *testing.T) {
 	free := calendarAnswer{body: `{"items":[]}`}
 	tests := map[string]struct {
 		team, home calendarAnswer
 		want       error
 	}{
-		"every calendar refused": {team: calendarAnswer{status: http.StatusForbidden}, home: calendarAnswer{status: http.StatusNotFound}, want: ErrAccessDenied},
-		"access refused":         {team: free, home: calendarAnswer{status: http.StatusUnauthorized}, want: ErrAccessRefused},
+		"every calendar denied":  {team: calendarAnswer{status: http.StatusForbidden}, home: calendarAnswer{status: http.StatusNotFound}, want: calendarapi.ErrFreeSlotAccess},
+		"every calendar gone":    {team: calendarAnswer{status: http.StatusNotFound}, home: calendarAnswer{status: http.StatusNotFound}, want: calendarapi.ErrFreeSlotAccess},
+		"every calendar garbled": {team: calendarAnswer{body: `not json`}, home: calendarAnswer{body: `not json`}, want: calendarapi.ErrFreeSlotUnavailable},
+		"access refused":         {team: free, home: calendarAnswer{status: http.StatusUnauthorized}, want: calendarapi.ErrFreeSlotAccess},
+		"quota spent":            {team: free, home: calendarAnswer{status: http.StatusForbidden, body: `{"error":{"errors":[{"reason":"quotaExceeded"}]}}`}, want: calendarapi.ErrFreeSlotUnavailable},
+		"service failing":        {team: free, home: calendarAnswer{status: http.StatusServiceUnavailable}, want: calendarapi.ErrFreeSlotUnavailable},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			base := calendarsServer(t, map[string]calendarAnswer{"team": test.team, "home": test.home})
 			config := prepConfig(t, map[string]string{settingCalendars: "team,home"}, nil)
-			found, err := finderOf(t, base, config).FindFreeSlots(t.Context(), morningQuery(t))
-			if !errors.Is(err, test.want) {
-				t.Fatalf("FindFreeSlots = %+v, %v, want %v", found, err, test.want)
-			}
+			query := morningQuery(t)
+			keepCopy(t, config, query)
+			_, err := finderOf(t, base, config).FindFreeSlots(t.Context(), query)
+			assertFailure(t, err, test.want)
 		})
 	}
+}
+
+func TestAPeerIsToldToSignInAgainWhenTheHostHoldsNoToken(t *testing.T) {
+	account, err := newAccountService(calendarsServer(t, nil), prepConfig(t, nil, nil), keptSecrets{})
+	if err != nil {
+		t.Fatalf("newAccountService: %v", err)
+	}
+	_, err = accountSlots{account: account, reminders: &reminderLedger{}}.FindFreeSlots(t.Context(), morningQuery(t))
+	assertFailure(t, err, calendarapi.ErrFreeSlotAccess)
+}
+
+func TestAnAnswerFromTheLocalCopyCarriesItsAge(t *testing.T) {
+	config := prepConfig(t, nil, nil)
+	query := morningQuery(t)
+	synced := keepCopy(t, config, query, rawAt("stored", paris(t, 10, 8, 0), paris(t, 10, 12, 0)))
+	found, err := finderOf(t, closedServer(t), config).FindFreeSlots(t.Context(), query)
+	if err != nil {
+		t.Fatalf("FindFreeSlots: %v", err)
+	}
+	if !found.SyncedAt.Equal(synced) {
+		t.Errorf("SyncedAt = %v, want the time of the copy %v", found.SyncedAt, synced)
+	}
+	assertSlots(t, found.Slots, calendarapi.Period{Start: paris(t, 10, 12, 0), End: paris(t, 10, 13, 0)})
+}
+
+func TestACancelledSearchIsNotAnsweredFromTheLocalCopy(t *testing.T) {
+	config := prepConfig(t, nil, nil)
+	query := morningQuery(t)
+	keepCopy(t, config, query)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := finderOf(t, closedServer(t), config).FindFreeSlots(ctx, query)
+	assertFailure(t, err, context.Canceled)
+}
+
+func TestAnUnreadableStateNeverShowsItsPathToAPeer(t *testing.T) {
+	base := calendarsServer(t, map[string]calendarAnswer{primaryCalendar: {body: `{"items":[]}`}})
+	config := prepConfig(t, nil, nil)
+	if err := os.WriteFile(instanceDir(config.Dir, config.Instance), nil, stateFileMode); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	_, err := finderOf(t, base, config).FindFreeSlots(t.Context(), morningQuery(t))
+	assertFailure(t, err, calendarapi.ErrFreeSlotUnavailable)
 }
 
 func TestAnUnusableQueryReachesNoCalendar(t *testing.T) {

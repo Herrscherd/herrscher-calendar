@@ -8,12 +8,16 @@ import (
 	"time"
 )
 
-func unreachableAccount(t *testing.T, dir string) *service {
+func closedServer(t *testing.T) string {
 	t.Helper()
 	server := httptest.NewServer(http.NotFoundHandler())
-	base := server.URL
 	server.Close()
-	account, err := newAccountService(base, syncConfig(t, dir), tokenSecrets(t))
+	return server.URL
+}
+
+func unreachableAccount(t *testing.T, dir string) *service {
+	t.Helper()
+	account, err := newAccountService(closedServer(t), syncConfig(t, dir), tokenSecrets(t))
 	if err != nil {
 		t.Fatalf("newAccountService: %v", err)
 	}

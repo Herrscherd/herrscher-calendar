@@ -118,13 +118,19 @@ func (s *service) eventsWithin(ctx context.Context, win window) (eventsReading, 
 	if err != nil {
 		return eventsReading{}, err
 	}
-	return reading, reading.missing()
+	if err := reading.missing(); err != nil {
+		return eventsReading{}, err
+	}
+	return reading, nil
 }
 
 func (s *service) readableEventsWithin(ctx context.Context, win window) (eventsReading, error) {
 	reading, err := s.readExposed(ctx, win)
 	if err == nil {
 		return reading, nil
+	}
+	if ctx.Err() != nil {
+		return eventsReading{}, ctx.Err()
 	}
 	if !errors.Is(err, ErrServiceUnreachable) {
 		return eventsReading{}, err

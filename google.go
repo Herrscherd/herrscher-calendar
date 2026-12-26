@@ -416,7 +416,10 @@ func (s *service) eventsOfExposed(ctx context.Context, win window) ([]calendarEv
 	if err != nil {
 		return nil, err
 	}
-	return reading.events, reading.missing()
+	if err := reading.missing(); err != nil {
+		return nil, err
+	}
+	return reading.events, nil
 }
 
 func (s *service) readExposed(ctx context.Context, win window) (eventsReading, error) {

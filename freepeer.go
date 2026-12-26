@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"errors"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
@@ -30,6 +31,14 @@ func (a accountSlots) FindFreeSlots(ctx context.Context, query calendarapi.FreeS
 	if err := query.Validate(); err != nil {
 		return calendarapi.FreeSlots{}, err
 	}
+	found, err := a.search(ctx, query)
+	if err != nil {
+		return calendarapi.FreeSlots{}, peerFailure(err)
+	}
+	return found, nil
+}
+
+func (a accountSlots) search(ctx context.Context, query calendarapi.FreeSlotQuery) (calendarapi.FreeSlots, error) {
 	win := window{from: query.From, to: query.To, zone: query.From.Location()}
 	reading, err := a.account.readableEventsWithin(ctx, win)
 	if err != nil {
@@ -44,7 +53,21 @@ func (a accountSlots) FindFreeSlots(ctx context.Context, query calendarapi.FreeS
 	for _, slot := range free {
 		slots = append(slots, calendarapi.Period{Start: slot.start.In(win.zone), End: slot.end.In(win.zone)})
 	}
-	return calendarapi.FreeSlots{Slots: slots, Partial: reading.missing() != nil}, nil
+	return calendarapi.FreeSlots{Slots: slots, Partial: reading.missing() != nil, SyncedAt: reading.syncedAt}, nil
+}
+
+func peerFailure(err error) error {
+	for _, ended := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, ended) {
+			return ended
+		}
+	}
+	for _, refused := range []error{ErrAccessRefused, ErrAccessDenied, ErrNotFound, contracts.ErrConnectorSecretMissing} {
+		if errors.Is(err, refused) {
+			return calendarapi.ErrFreeSlotAccess
+		}
+	}
+	return calendarapi.ErrFreeSlotUnavailable
 }
 
 func periodIntervals(periods []calendarapi.Period) []interval {
