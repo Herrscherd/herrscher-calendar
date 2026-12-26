@@ -17,7 +17,6 @@ const (
 	settingPrepMinutes   = "prep_minutes"
 	defaultPrepMinutes   = 30
 	maxPrepMinutes       = 720
-	maxPreparedEvents    = 500
 	prepLedgerName       = "prep.json"
 	prepRefresh          = 10 * time.Minute
 	placeholderSessions  = "Sessions"
@@ -42,10 +41,11 @@ var ErrLinkSession = errors.New("the session to link must be a name of letters, 
 var sessionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 type prepLedgerDocument struct {
-	Prepared   []string      `json:"prepared,omitempty"`
-	Live       []string      `json:"live,omitempty"`
-	AbsentSeen []string      `json:"absent_seen,omitempty"`
-	Links      []sessionLink `json:"links,omitempty"`
+	Announcing  []string      `json:"announcing,omitempty"`
+	Prepared    []string      `json:"prepared,omitempty"`
+	Withdrawing []string      `json:"withdrawing,omitempty"`
+	AbsentSeen  []string      `json:"absent_seen,omitempty"`
+	Links       []sessionLink `json:"links,omitempty"`
 }
 
 type sessionLink struct {
@@ -60,10 +60,11 @@ type windowCache struct {
 }
 
 type prepper struct {
-	mu      sync.Mutex
-	base    string
-	now     func() time.Time
-	windows map[string]windowCache
+	mu         sync.Mutex
+	base       string
+	now        func() time.Time
+	windows    map[string]windowCache
+	unrecorded map[string][]string
 }
 
 func prepLead(config contracts.ConnectorConfig) (time.Duration, error) {
@@ -135,22 +136,19 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil {
 		return nil, err
 	}
-	withdrawn, err := p.reconcileLive(state, now, present)
-	if err != nil {
-		return nil, err
-	}
-	ledger, err := p.snapshot(state)
+	ledger, err := p.reconcile(state, now, present)
 	if err != nil {
 		return nil, err
 	}
 	var notices []contracts.OperatorNotice
-	for _, key := range withdrawn {
+	for _, key := range ledger.Withdrawing {
 		notices = append(notices, withdrawNotice(key))
 	}
 	round, searchErr := dueMeetings(ctx, config, raws, events, ledger, now, lead)
 	notices = append(notices, round.notices...)
+	announceErr := p.recordAnnouncements(state, now, round.announced)
 	absent, absenceErr := p.absenceNotices(state, config, ledger, round)
-	return append(notices, absent...), errors.Join(searchErr, absenceErr)
+	return append(notices, absent...), errors.Join(searchErr, announceErr, absenceErr)
 }
 
 func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
@@ -177,9 +175,10 @@ func convertEvents(raws []rawEvent) ([]calendarEvent, map[string]bool, error) {
 }
 
 type dueRound struct {
-	notices  []contracts.OperatorNotice
-	absent   []string
-	searched bool
+	notices   []contracts.OperatorNotice
+	announced []string
+	absent    []string
+	searched  bool
 }
 
 func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
@@ -191,7 +190,7 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 			continue
 		}
 		key := prepKey(event)
-		if slices.Contains(ledger.Prepared, key) {
+		if ledger.holds(key) {
 			continue
 		}
 		answer, err := linkedMails(ctx, config, event, guestsOf(raws[index].Event))
@@ -201,6 +200,7 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		}
 		round.searched = round.searched || answer.searched
 		round.absent = append(round.absent, answer.absent...)
+		round.announced = append(round.announced, key)
 		round.notices = append(round.notices, meetingNotice(key, event, answer, ledger.sessionsOf(event)))
 	}
 	return round, failures
@@ -213,21 +213,43 @@ func (p *prepper) forgetAbsence(state string) error {
 	})
 }
 
-func (p *prepper) reconcileLive(state string, now time.Time, present map[string]bool) ([]string, error) {
-	var withdrawn []string
+func (p *prepper) reconcile(state string, now time.Time, present map[string]bool) (prepLedgerDocument, error) {
+	var reconciled prepLedgerDocument
 	err := p.update(state, func(ledger *prepLedgerDocument) bool {
-		before := len(ledger.Live)
-		ledger.Live = slices.DeleteFunc(ledger.Live, func(key string) bool {
-			return !startsAfter(key, now)
-		})
-		for _, key := range ledger.Live {
-			if !present[key] {
-				withdrawn = append(withdrawn, key)
-			}
-		}
-		return len(ledger.Live) != before
+		changed := ledger.advance(now, present)
+		reconciled = *ledger
+		return changed
 	})
-	return withdrawn, err
+	return reconciled, err
+}
+
+func (l *prepLedgerDocument) advance(now time.Time, present map[string]bool) bool {
+	announcing, prepared := len(l.Announcing), len(l.Prepared)
+	started := func(key string) bool { return !startsAfter(key, now) }
+	absent := func(key string) bool { return !present[key] }
+	l.Announcing = slices.DeleteFunc(l.Announcing, started)
+	l.Prepared = slices.DeleteFunc(l.Prepared, started)
+	for _, key := range l.Prepared {
+		if absent(key) {
+			l.Withdrawing = append(l.Withdrawing, key)
+		}
+	}
+	l.Prepared = slices.DeleteFunc(l.Prepared, absent)
+	return len(l.Announcing) != announcing || len(l.Prepared) != prepared
+}
+
+func (l *prepLedgerDocument) announce(keys []string) bool {
+	announcing := len(l.Announcing)
+	for _, key := range keys {
+		if !slices.Contains(l.Announcing, key) {
+			l.Announcing = append(l.Announcing, key)
+		}
+	}
+	return len(l.Announcing) != announcing
+}
+
+func (l *prepLedgerDocument) holds(key string) bool {
+	return slices.Contains(l.Prepared, key) || slices.Contains(l.Withdrawing, key)
 }
 
 func startsAfter(key string, now time.Time) bool {
@@ -308,7 +330,7 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 	if config.Dir == "" || len(ids) == 0 {
 		return nil
 	}
-	return p.update(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
+	return p.updateWithUnrecorded(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
 		for _, noticeID := range ids {
 			if acknowledge, ok := prepAcknowledgement(noticeID); ok {
 				acknowledge(ledger)
@@ -334,13 +356,12 @@ func prepAcknowledgement(noticeID string) (func(*prepLedgerDocument), bool) {
 }
 
 func (l *prepLedgerDocument) acknowledgeMeeting(key string) {
-	if slices.Contains(l.Live, key) {
-		l.Live = slices.DeleteFunc(l.Live, func(item string) bool { return item == key })
-		l.Prepared = slices.DeleteFunc(l.Prepared, func(item string) bool { return item == key })
-		return
+	acknowledged := func(item string) bool { return item == key }
+	if slices.Contains(l.Announcing, key) {
+		l.Prepared = append(l.Prepared, key)
 	}
-	l.Prepared = appendBounded(l.Prepared, key, maxPreparedEvents)
-	l.Live = appendBounded(l.Live, key, maxPreparedEvents)
+	l.Announcing = slices.DeleteFunc(l.Announcing, acknowledged)
+	l.Withdrawing = slices.DeleteFunc(l.Withdrawing, acknowledged)
 }
 
 func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {
@@ -416,39 +437,4 @@ func sessionLinkOf(account *service, call contracts.OperationCall) (sessionLink,
 		return sessionLink{}, ErrLinkSession
 	}
 	return sessionLink{Event: eventOf(meeting), Session: session}, nil
-}
-
-func (p *prepper) update(state string, edit func(*prepLedgerDocument) bool) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	ledger, err := p.load(state)
-	if err != nil {
-		return err
-	}
-	if !edit(&ledger) {
-		return nil
-	}
-	return p.save(state, ledger)
-}
-
-func (p *prepper) snapshot(state string) (prepLedgerDocument, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.load(state)
-}
-
-func appendBounded(items []string, item string, limit int) []string {
-	items = append(items, item)
-	if len(items) > limit {
-		items = items[len(items)-limit:]
-	}
-	return items
-}
-
-func (p *prepper) load(state string) (prepLedgerDocument, error) {
-	return loadLedger[prepLedgerDocument](state, prepLedgerName)
-}
-
-func (p *prepper) save(state string, ledger prepLedgerDocument) error {
-	return saveLedger(state, prepLedgerName, ledger)
 }

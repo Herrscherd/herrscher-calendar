@@ -135,7 +135,11 @@ func TestPreparationIsNotRepostedOnceAcknowledged(t *testing.T) {
 	config := prepConfig(t, nil, nil)
 	makeStateDir(t, instanceDir(config.Dir, config.Instance))
 	var prep prepper
-	key := prepKey(calendarEvent{Calendar: "primary", ID: "e1", Start: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)})
+	start := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	key := prepKey(calendarEvent{Calendar: "primary", ID: "e1", Start: start})
+	if err := prep.recordAnnouncements(instanceDir(config.Dir, config.Instance), start.Add(-time.Hour), []string{key}); err != nil {
+		t.Fatalf("recordAnnouncements: %v", err)
+	}
 	if err := prep.acknowledge(context.Background(), config, nil, []string{prepPrefix + key, absentPrefix + "gmail-old"}); err != nil {
 		t.Fatalf("acknowledge: %v", err)
 	}
@@ -148,16 +152,6 @@ func TestPreparationIsNotRepostedOnceAcknowledged(t *testing.T) {
 	}
 	if len(ledger.AbsentSeen) != 1 || ledger.AbsentSeen[0] != "gmail-old" {
 		t.Fatalf("absent seen = %v, want [gmail-old]", ledger.AbsentSeen)
-	}
-}
-
-func TestPreparedEventsAreBoundedInTheLedger(t *testing.T) {
-	var items []string
-	for range maxPreparedEvents + 5 {
-		items = appendBounded(items, "k", maxPreparedEvents)
-	}
-	if len(items) != maxPreparedEvents {
-		t.Fatalf("ledger kept %d events, want %d", len(items), maxPreparedEvents)
 	}
 }
 
@@ -395,9 +389,9 @@ func TestUnlinkRemovesOnlyTheNamedSessionOfItsMeeting(t *testing.T) {
 	if _, err := prep.unlink(t.Context(), account, linkCall(first, "revue")); err != nil {
 		t.Fatalf("unlink: %v", err)
 	}
-	ledger, err := prep.snapshot(account.state)
+	ledger, err := prep.load(account.state)
 	if err != nil {
-		t.Fatalf("snapshot: %v", err)
+		t.Fatalf("load: %v", err)
 	}
 	if got := ledger.sessionsOf(calendarEvent{Calendar: "primary", ID: "m1"}); len(got) != 0 {
 		t.Fatalf("sessions of the unlinked meeting = %v, want none", got)
