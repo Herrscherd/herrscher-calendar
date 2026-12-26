@@ -325,7 +325,7 @@ func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfi
 	if config.Dir == "" || len(ids) == 0 {
 		return nil
 	}
-	return p.update(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
+	return p.updateAnnounced(instanceDir(config.Dir, config.Instance), func(ledger *prepLedgerDocument) bool {
 		for _, noticeID := range ids {
 			if acknowledge, ok := prepAcknowledgement(noticeID); ok {
 				acknowledge(ledger)

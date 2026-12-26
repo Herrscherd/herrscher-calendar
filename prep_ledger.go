@@ -6,18 +6,31 @@ import (
 )
 
 func (p *prepper) recordAnnouncements(state string, now time.Time, keys []string) error {
+	p.expectRecorded(state, now, keys)
+	return p.updateAnnounced(state, func(*prepLedgerDocument) bool { return false })
+}
+
+func (p *prepper) expectRecorded(state string, now time.Time, keys []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	announced := slices.DeleteFunc(slices.Concat(p.unrecorded[state], keys), func(key string) bool { return !startsAfter(key, now) })
-	if err := p.updateLocked(state, func(ledger *prepLedgerDocument) bool { return ledger.announce(announced) }); err != nil {
-		if p.unrecorded == nil {
-			p.unrecorded = make(map[string][]string)
-		}
-		p.unrecorded[state] = slices.Compact(slices.Sorted(slices.Values(announced)))
-		return err
+	if p.unrecorded == nil {
+		p.unrecorded = make(map[string][]string)
 	}
-	delete(p.unrecorded, state)
-	return nil
+	announced := slices.DeleteFunc(slices.Concat(p.unrecorded[state], keys), func(key string) bool { return !startsAfter(key, now) })
+	p.unrecorded[state] = slices.Compact(slices.Sorted(slices.Values(announced)))
+}
+
+func (p *prepper) updateAnnounced(state string, edit func(*prepLedgerDocument) bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := p.updateLocked(state, func(ledger *prepLedgerDocument) bool {
+		announced := ledger.announce(p.unrecorded[state])
+		return edit(ledger) || announced
+	})
+	if err == nil {
+		delete(p.unrecorded, state)
+	}
+	return err
 }
 
 func (p *prepper) update(state string, edit func(*prepLedgerDocument) bool) error {

@@ -228,3 +228,23 @@ func TestAMeetingAnnouncedBeforeItsLedgerCanBeWrittenIsWithdrawnOnceCancelled(t 
 		t.Fatalf("round after the acknowledgement = %+v, want nothing", after)
 	}
 }
+
+func TestAnAcknowledgementSettlesAnAnnouncementItsLedgerMissed(t *testing.T) {
+	now := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	prep, calendar, _, config := newPrepRig(t, now)
+	state := instanceDir(config.Dir, config.Instance)
+	if err := os.RemoveAll(state); err != nil {
+		t.Fatalf("remove the state directory: %v", err)
+	}
+	calendar.set(timedMeeting("m1", "Point budget", now.Add(25*time.Minute)))
+	announced, err := prep.due(t.Context(), config, tokenSecrets(t))
+	if !errors.Is(err, ErrNoStateDir) || len(announced) != 1 {
+		t.Fatalf("round without a state directory = %+v, %v, want the notice and ErrNoStateDir", announced, err)
+	}
+
+	makeStateDir(t, state)
+	mustAcknowledge(t, prep, config, announced[0].ID)
+	if after := mustDue(t, prep, config); len(after) != 0 {
+		t.Fatalf("round after the acknowledgement = %+v, want nothing", after)
+	}
+}
