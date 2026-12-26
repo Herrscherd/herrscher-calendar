@@ -83,7 +83,8 @@ func TestAPeerFindsTheSlotsThatFreeAnswers(t *testing.T) {
 	}
 	makeStateDir(t, account.state)
 	ledger := &reminderLedger{}
-	if _, err := ledger.add(account, primaryCalendar, "call", paris(t, 10, 11, 0)); err != nil {
+	_, err = ledger.add(account, primaryCalendar, "call", paris(t, 10, 11, 0))
+	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	run := paris(t, 10, 12, 0)
