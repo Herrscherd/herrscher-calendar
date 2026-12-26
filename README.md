@@ -209,13 +209,28 @@ the forget. A sync that was in flight when the connector forgot the instance
 notices the new generation under the lock and writes nothing. `Holds` only reads
 whether the directory exists.
 
-## The calendarapi module
+## Peer hook and calendarapi
 
-`calendarapi` holds the types a peer needs to ask a calendar for free slots
-(`FreeSlotQuery`, `FreeSlots`, `Period` and `FreeSlotFinder`). It is a Go module
+The connector offers its free slots to its peers through the `Peer` hook of
+`contracts.ConnectorHooks`: the host gives a peer the instance its operator
+declared, and only that one. The types a peer needs (`FreeSlotQuery`,
+`FreeSlots`, `Period` and `FreeSlotFinder`) live in `calendarapi`, a Go module
 of its own, versioned by its `calendarapi/vX.Y.Z` tags and without any
-dependency: a peer imports it without pulling the connector. An answer holds
-periods only, never a title, a participant or a calendar name.
+dependency: a peer imports it without pulling the connector.
+
+A search follows the rules of `free`, reminders and local copy included. The
+host gives its scheduled runs to the operation that asks, not to a peer, so the
+caller passes them in `Busy`. The answer holds periods only, never a title, a
+participant or a calendar name.
+
+`free` refuses to answer when one exposed calendar cannot be read. A peer gets
+the slots of the other calendars instead, with `Partial` set to true: a slot may
+then be taken in the calendar that is missing. When no calendar can be read, or
+when the failure concerns the whole account (access refused, quota spent,
+service unreachable without a usable local copy), the search fails.
+
+A search never calls a peer in turn, so a calendar and a mail connector may
+declare each other.
 
 ## Desktop interface
 

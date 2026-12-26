@@ -7,6 +7,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-calendar/calendarapi"
 )
 
 const (
@@ -15,7 +17,7 @@ const (
 	paramZone    = "zone"
 	paramMinutes = "minutes"
 	defaultZone  = "UTC"
-	maxWindow    = 31 * 24 * time.Hour
+	maxWindow    = calendarapi.MaxFreeSlotWindow
 	maxMinutes   = 24 * 60
 )
 

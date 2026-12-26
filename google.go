@@ -412,15 +412,39 @@ func (s *service) sees(entry calendarEntry) bool {
 }
 
 func (s *service) eventsOfExposed(ctx context.Context, win window) ([]calendarEvent, error) {
-	var all []calendarEvent
+	reading, err := s.readExposed(ctx, win)
+	if err != nil {
+		return nil, err
+	}
+	return reading.events, reading.missing()
+}
+
+func (s *service) readExposed(ctx context.Context, win window) (eventsReading, error) {
+	var reading eventsReading
 	for _, calendar := range s.exposed {
 		events, err := s.events(ctx, calendar, win)
-		if err != nil {
-			return nil, err
+		switch {
+		case err == nil:
+			reading.events = append(reading.events, events...)
+		case concernsOneCalendar(err):
+			reading.unread = append(reading.unread, err)
+		default:
+			return eventsReading{}, err
 		}
-		all = append(all, events...)
 	}
-	return all, nil
+	if len(reading.unread) == len(s.exposed) {
+		return eventsReading{}, reading.unread[0]
+	}
+	return reading, nil
+}
+
+func concernsOneCalendar(err error) bool {
+	for _, cause := range []error{ErrNotFound, ErrAccessDenied, ErrTooManyPages, ErrResponseTooLarge, ErrResponseInvalid} {
+		if errors.Is(err, cause) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *service) rawEventsOfExposed(ctx context.Context, win window) ([]rawEvent, error) {

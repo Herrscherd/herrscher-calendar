@@ -114,9 +114,17 @@ func (s *syncer) writeIfUnforgotten(config contracts.ConnectorConfig, started ui
 }
 
 func (s *service) eventsWithin(ctx context.Context, win window) (eventsReading, error) {
-	events, err := s.eventsOfExposed(ctx, win)
+	reading, err := s.readableEventsWithin(ctx, win)
+	if err != nil {
+		return eventsReading{}, err
+	}
+	return reading, reading.missing()
+}
+
+func (s *service) readableEventsWithin(ctx context.Context, win window) (eventsReading, error) {
+	reading, err := s.readExposed(ctx, win)
 	if err == nil {
-		return eventsReading{events: events}, nil
+		return reading, nil
 	}
 	if !errors.Is(err, ErrServiceUnreachable) {
 		return eventsReading{}, err
@@ -125,7 +133,7 @@ func (s *service) eventsWithin(ctx context.Context, win window) (eventsReading, 
 	if !ok {
 		return eventsReading{}, err
 	}
-	events, err = snap.within(win)
+	events, err := snap.within(win)
 	if err != nil {
 		return eventsReading{}, err
 	}
