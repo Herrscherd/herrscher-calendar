@@ -68,14 +68,16 @@ func (q FreeSlotQuery) Validate() error {
 	return nil
 }
 
-// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in chronological order, dated in the location of From. Each one runs from one busy period to the next, clipped to the window, so it may be longer than the minimum. Partial is true when a calendar could not be read, so a slot may be taken in that calendar. SyncedAt is zero when the calendars were read for this search, and otherwise the time of the earlier reading the answer comes from.
+// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in chronological order, dated in the location of From. Each one runs from one busy period to the next, clipped to the window, so it may be longer than the minimum.
 type FreeSlots struct {
-	Slots    []Period
-	Partial  bool
+	Slots []Period
+	// Partial is true when a calendar was refused or unreadable while another was read, which is not an error: a slot may be taken in the one left out.
+	Partial bool
+	// SyncedAt is zero when the calendars were read for this search, and otherwise the time of the earlier reading the answer comes from.
 	SyncedAt time.Time
 }
 
-// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error. Any other failure is [ErrFreeSlotAccess], [ErrFreeSlotUnavailable] or the error of ctx, and none names a calendar or a file.
+// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It fails with the error of Validate, the error of ctx, [ErrFreeSlotAccess] or [ErrFreeSlotUnavailable], and none names a calendar or a file.
 type FreeSlotFinder interface {
 	FindFreeSlots(ctx context.Context, query FreeSlotQuery) (FreeSlots, error)
 }
