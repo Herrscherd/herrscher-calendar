@@ -70,7 +70,7 @@ type FreeSlots struct {
 	Partial bool
 }
 
-// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error. A calendar connector offers it to its peers through the peer hook.
+// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error.
 type FreeSlotFinder interface {
 	FindFreeSlots(ctx context.Context, query FreeSlotQuery) (FreeSlots, error)
 }
