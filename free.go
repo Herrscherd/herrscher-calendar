@@ -39,6 +39,15 @@ func occupationIntervals(occupations []contracts.Occupation) []interval {
 	return busy
 }
 
+func (l *reminderLedger) freeWithin(state string, events []calendarEvent, held []interval, win window, minimum time.Duration) ([]interval, error) {
+	remembered, err := l.eventsWithin(state, win)
+	if err != nil {
+		return nil, err
+	}
+	busy := slices.Concat(busyIntervals(events), busyIntervals(remembered), held)
+	return freeWindows(busy, win, minimum), nil
+}
+
 func freeWindows(busy []interval, win window, minimum time.Duration) []interval {
 	slices.SortFunc(busy, func(left, right interval) int {
 		return left.start.Compare(right.start)

@@ -48,6 +48,14 @@ type eventsReading struct {
 	events   []calendarEvent
 	syncedAt time.Time
 	cached   bool
+	unread   []error
+}
+
+func (reading eventsReading) missing() error {
+	if len(reading.unread) == 0 {
+		return nil
+	}
+	return reading.unread[0]
 }
 
 type readMeta struct {
@@ -87,6 +95,7 @@ func connectorWith(base string) *contracts.Connector {
 			invitationOperations(),
 		)...,
 	).WithHooks(contracts.ConnectorHooks{
+		Peer:         slotSearch{base: base, reminders: reminders}.peer,
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,
 		Forget:       reminders.guardForget(calendarSync.forget),

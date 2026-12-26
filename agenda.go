@@ -101,12 +101,10 @@ func freeSlots(reminders *reminderLedger) func(ctx context.Context, account *ser
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}
-		remembered, err := reminders.eventsWithin(account.state, win)
+		windows, err := reminders.freeWithin(account.state, reading.events, occupationIntervals(call.Occupations), win, minimum)
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}
-		busy := slices.Concat(busyIntervals(reading.events), busyIntervals(remembered), occupationIntervals(call.Occupations))
-		windows := freeWindows(busy, win, minimum)
 		slots := make([]freeSlot, 0, len(windows))
 		for _, window := range windows {
 			slots = append(slots, freeSlot{
