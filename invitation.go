@@ -85,6 +85,7 @@ type googleAttendee struct {
 	Email          string `json:"email"`
 	ResponseStatus string `json:"responseStatus"`
 	Self           bool   `json:"self"`
+	Resource       bool   `json:"resource"`
 }
 
 type invitationView struct {

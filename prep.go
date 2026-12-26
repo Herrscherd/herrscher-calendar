@@ -25,6 +25,8 @@ const (
 	absentPrefix         = "absent:"
 	keyMeetingPrep       = "calendar.notice.meeting_prep"
 	keyMeetingPrepLinked = "calendar.notice.meeting_prep_sessions"
+	keyPartialPrep       = "calendar.notice.meeting_prep_partial"
+	keyPartialPrepLinked = "calendar.notice.meeting_prep_partial_sessions"
 	keyMailAbsent        = "calendar.notice.mail_absent"
 	placeholderCalendar  = "Calendar"
 	placeholderMail      = "Mail"
@@ -192,14 +194,14 @@ func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []r
 		if slices.Contains(ledger.Prepared, key) {
 			continue
 		}
-		answer, err := linkedMails(ctx, config, event, attendeeAddresses(raws[index].Event.Attendees))
+		answer, err := linkedMails(ctx, config, event, guestsOf(raws[index].Event))
 		if err != nil {
 			failures = errors.Join(failures, err)
 			continue
 		}
 		round.searched = round.searched || answer.searched
 		round.absent = append(round.absent, answer.absent...)
-		round.notices = append(round.notices, meetingNotice(key, event, len(answer.mails), ledger.sessionsOf(event)))
+		round.notices = append(round.notices, meetingNotice(key, event, answer, ledger.sessionsOf(event)))
 	}
 	return round, failures
 }
@@ -249,10 +251,15 @@ func eventOf(key string) string {
 	return key
 }
 
-func meetingNotice(key string, event calendarEvent, mails int, sessions []string) contracts.OperatorNotice {
+func meetingNotice(key string, event calendarEvent, answer linkedAnswer, sessions []string) contracts.OperatorNotice {
 	linked := strings.Join(sessions, ", ")
 	noticeKey := keyMeetingPrep
-	if linked != "" {
+	switch {
+	case answer.partial && linked != "":
+		noticeKey = keyPartialPrepLinked
+	case answer.partial:
+		noticeKey = keyPartialPrep
+	case linked != "":
 		noticeKey = keyMeetingPrepLinked
 	}
 	return contracts.OperatorNotice{
@@ -261,7 +268,7 @@ func meetingNotice(key string, event calendarEvent, mails int, sessions []string
 		Params: map[string]any{
 			placeholderTitle:    event.Title,
 			placeholderAt:       event.Start.Format(time.RFC3339),
-			placeholderMails:    mails,
+			placeholderMails:    len(answer.mails),
 			placeholderSessions: linked,
 		},
 	}
