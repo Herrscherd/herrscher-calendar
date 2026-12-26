@@ -44,3 +44,25 @@ func TestAWriteCutShortKeepsThePreviousStateAndNoTemporaryFile(t *testing.T) {
 		t.Fatalf("state directory = %v, %v, want the state file alone", entries, err)
 	}
 }
+
+const unflushableDirectory = "/proc/self"
+
+func TestTheFileIsFlushedByTheKernel(t *testing.T) {
+	file, err := os.Open(filepath.Join(unflushableDirectory, "stat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(realDisk().flushFile(file), file.Close()); !errors.Is(err, syscall.EINVAL) {
+		t.Fatalf("flush of a file the kernel cannot flush = %v, want %v", err, syscall.EINVAL)
+	}
+}
+
+func TestTheDirectoryIsFlushedByTheKernel(t *testing.T) {
+	directory, err := os.OpenRoot(unflushableDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(realDisk().flushDirectory(directory), directory.Close()); !errors.Is(err, syscall.EINVAL) {
+		t.Fatalf("flush of a directory the kernel cannot flush = %v, want %v", err, syscall.EINVAL)
+	}
+}
