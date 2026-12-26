@@ -18,7 +18,7 @@ var (
 	// ErrFreeSlotWindow reports a search whose window does not end after it starts.
 	ErrFreeSlotWindow = errors.New("a free slot search needs a window that ends after it starts")
 	// ErrFreeSlotWindowTooLong reports a search whose window is longer than [MaxFreeSlotWindow].
-	ErrFreeSlotWindowTooLong = errors.New("a free slot search covers at most 31 days")
+	ErrFreeSlotWindowTooLong = errors.New("the window of a free slot search is too long")
 	// ErrFreeSlotMinimum reports a search whose minimum duration is not positive.
 	ErrFreeSlotMinimum = errors.New("a free slot search needs a positive minimum duration")
 	// ErrFreeSlotLimit reports a search asking for no slot or more than [MaxFreeSlots].
@@ -33,7 +33,7 @@ type Period struct {
 	End   time.Time
 }
 
-// FreeSlotQuery is a search for the periods of a window that last at least Minimum and overlap neither the calendars nor the Busy periods the caller already knows. The location of From is the time zone of the search: it bounds the all day events and dates the slots.
+// FreeSlotQuery is a search for the periods of a window that last at least Minimum and overlap neither the calendars nor the Busy periods the caller already knows. The location of From is the time zone of the search: it bounds the all day events and dates the slots. A minimum longer than the window finds nothing, and Busy has no bound of its own.
 type FreeSlotQuery struct {
 	From    time.Time
 	To      time.Time
@@ -64,13 +64,13 @@ func (q FreeSlotQuery) Validate() error {
 	return nil
 }
 
-// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in order, each one whole and so possibly longer than the minimum. Partial is true when a calendar could not be read, so a slot may be taken in that calendar.
+// FreeSlots is the answer to a [FreeSlotQuery]: the earliest free periods in chronological order, dated in the location of From. Each one runs from one busy period to the next, clipped to the window, so it may be longer than the minimum. Partial is true when a calendar could not be read, so a slot may be taken in that calendar.
 type FreeSlots struct {
 	Slots   []Period
 	Partial bool
 }
 
-// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. A calendar connector offers it to its peers through the peer hook.
+// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error. A calendar connector offers it to its peers through the peer hook.
 type FreeSlotFinder interface {
 	FindFreeSlots(ctx context.Context, query FreeSlotQuery) (FreeSlots, error)
 }
