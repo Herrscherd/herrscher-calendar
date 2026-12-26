@@ -77,7 +77,7 @@ type FreeSlots struct {
 	SyncedAt time.Time
 }
 
-// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error. A calendar refused among others that are read makes the answer Partial, not an error. Any other failure is [ErrFreeSlotAccess] for a refusal, the error of ctx when it ended, and [ErrFreeSlotUnavailable] for the rest: none names a calendar or a file.
+// FreeSlotFinder answers a [FreeSlotQuery] with periods only, never a title, a participant or a calendar name. It refuses a query that Validate refuses, with the same error. One calendar refused or unreadable while another is read makes the answer Partial, not an error. A failure of the whole search is [ErrFreeSlotAccess] for a refusal, the error of ctx when it ended, and [ErrFreeSlotUnavailable] for the rest: none names a calendar or a file.
 type FreeSlotFinder interface {
 	FindFreeSlots(ctx context.Context, query FreeSlotQuery) (FreeSlots, error)
 }
