@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func noticeView(data, meta string) contracts.TextView {
-	return contracts.TextView{
+func noticeView(data, meta string) connector.TextView {
+	return connector.TextView{
 		Data: json.RawMessage(data),
 		Meta: json.RawMessage(meta),
 		Text: func(key string, params map[string]any) string {

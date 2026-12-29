@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func mustAcknowledge(t *testing.T, prep *prepper, config contracts.ConnectorConfig, id string) {
+func mustAcknowledge(t *testing.T, prep *prepper, config connector.Config, id string) {
 	t.Helper()
 	if err := prep.acknowledge(t.Context(), config, nil, []string{id}); err != nil {
 		t.Fatalf("acknowledge %s: %v", id, err)

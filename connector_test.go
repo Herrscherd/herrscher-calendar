@@ -8,19 +8,20 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
 )
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
-	connector := connectorWith(googleBase)
-	connectortest.CheckConnectorDeclarations(t, connector)
-	if err := contracts.ValidateFamily(connector.Family(), []string{"session", "agent"}, nil); err != nil {
+	conn := connectorWith(googleBase)
+	connectortest.CheckConnectorDeclarations(t, conn)
+	if err := connector.ValidateFamily(conn.Family(), []string{"session", "agent"}, nil); err != nil {
 		t.Fatalf("ValidateFamily = %v", err)
 	}
 }
 
 func TestTheConnectorGivesOccupationsToItsReadsAndProposesCreate(t *testing.T) {
-	specs := make(map[string]contracts.OperationSpec)
+	specs := make(map[string]connector.OperationSpec)
 	for _, spec := range connectorWith(googleBase).Operations() {
 		specs[spec.Name] = spec
 	}
@@ -83,7 +84,7 @@ func TestTheGoogleKindSignsInWithOAuthOnTheCalendarScopes(t *testing.T) {
 		t.Fatalf("kinds = %+v, want the single kind google", kinds)
 	}
 	kind := kinds[0]
-	if kind.SignIn != contracts.SignInOAuth {
+	if kind.SignIn != connector.SignInOAuth {
 		t.Fatalf("sign in = %v, want oauth", kind.SignIn)
 	}
 	if kind.OAuth.ClientID != "" || kind.OAuth.ClientIDSetting != settingClientID || kind.OAuth.AuthURL != googleAuthURL || kind.OAuth.TokenURL != googleExchangeURL {
@@ -114,7 +115,7 @@ func TestTheClientIDIsARequiredSettingTheOperatorFills(t *testing.T) {
 	}
 }
 
-func findSetting(t *testing.T, settings []contracts.ConnectorSetting, key string) contracts.ConnectorSetting {
+func findSetting(t *testing.T, settings []connector.Setting, key string) connector.Setting {
 	t.Helper()
 	for _, setting := range settings {
 		if setting.Key == key {
@@ -122,7 +123,7 @@ func findSetting(t *testing.T, settings []contracts.ConnectorSetting, key string
 		}
 	}
 	t.Fatalf("no setting %s", key)
-	return contracts.ConnectorSetting{}
+	return connector.Setting{}
 }
 
 func TestTheCatalogHasEveryKeyInBothLanguages(t *testing.T) {
@@ -164,12 +165,12 @@ func catalogKeys(t *testing.T, file string) []string {
 }
 
 func referencedKeys() []string {
-	connector := connectorWith(googleBase)
-	keys := []string{connector.Kinds()[0].Help}
-	for _, setting := range connector.Kinds()[0].Settings {
+	conn := connectorWith(googleBase)
+	keys := []string{conn.Kinds()[0].Help}
+	for _, setting := range conn.Kinds()[0].Settings {
 		keys = append(keys, setting.Help)
 	}
-	for _, spec := range connector.Operations() {
+	for _, spec := range conn.Operations() {
 		keys = append(keys, spec.Help)
 		for _, param := range spec.Params {
 			keys = append(keys, param.Help)
@@ -189,15 +190,15 @@ func textKeys() []string {
 
 type keptSecrets map[string]string
 
-func (k keptSecrets) Secret(_ context.Context, key string) (contracts.ConnectorSecret, error) {
+func (k keptSecrets) Secret(_ context.Context, key string) (connector.Secret, error) {
 	value, held := k[key]
 	if !held {
-		return contracts.ConnectorSecret{}, contracts.ErrConnectorSecretMissing
+		return connector.Secret{}, connector.ErrSecretMissing
 	}
-	return contracts.NewConnectorSecret(value)
+	return connector.NewSecret(value)
 }
 
-func (k keptSecrets) Replace(_ context.Context, key string, secret contracts.ConnectorSecret) error {
+func (k keptSecrets) Replace(_ context.Context, key string, secret connector.Secret) error {
 	k[key] = secret.Reveal()
 	return nil
 }
@@ -208,27 +209,27 @@ func TestTheCalendarOfCreateAndInviteIsAScopedPath(t *testing.T) {
 			continue
 		}
 		param, found := paramNamed(spec.Params, paramCalendar)
-		if !found || param.Role != contracts.ParamScopedPath {
+		if !found || param.Role != connector.ParamScopedPath {
 			t.Errorf("operation %s: calendar param %+v, want a scoped path so the host refuses hidden calendars", spec.Name, param)
 		}
 	}
 }
 
-func paramNamed(params []contracts.OperationParam, name string) (contracts.OperationParam, bool) {
+func paramNamed(params []connector.OperationParam, name string) (connector.OperationParam, bool) {
 	for _, param := range params {
 		if param.Name == name {
 			return param, true
 		}
 	}
-	return contracts.OperationParam{}, false
+	return connector.OperationParam{}, false
 }
 
 func TestBookIsReservedToTheOperatorAndPassesTheContractValidation(t *testing.T) {
-	connector := connectorWith(googleBase)
-	if err := connector.Validate(); err != nil {
+	conn := connectorWith(googleBase)
+	if err := conn.Validate(); err != nil {
 		t.Fatalf("Validate = %v", err)
 	}
-	for _, spec := range connector.Operations() {
+	for _, spec := range conn.Operations() {
 		if spec.Name != operationBook {
 			continue
 		}
@@ -250,11 +251,11 @@ type declaredOperation struct {
 	effect       contracts.Effect
 	proposable   bool
 	maxDataBytes int64
-	window       contracts.OccupationWindow
-	params       []contracts.OperationParam
+	window       connector.OccupationWindow
+	params       []connector.OperationParam
 }
 
-func describeOperation(spec contracts.OperationSpec) declaredOperation {
+func describeOperation(spec connector.OperationSpec) declaredOperation {
 	described := declaredOperation{
 		name:         spec.Name,
 		help:         spec.Help,
@@ -270,14 +271,14 @@ func describeOperation(spec contracts.OperationSpec) declaredOperation {
 	return described
 }
 
-func valueParam(name, help string, required bool) contracts.OperationParam {
-	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+func valueParam(name, help string, required bool) connector.OperationParam {
+	return connector.OperationParam{Name: name, Help: help, Role: connector.ParamValue, Required: required}
 }
 
 func TestTheConnectorDeclaresItsOperationsInTheirOrder(t *testing.T) {
-	window := contracts.OccupationWindow{From: paramFrom, To: paramTo}
-	scopedCalendar := contracts.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: contracts.ParamScopedPath, Required: true}
-	account := contracts.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: contracts.ParamTarget, Required: true}
+	window := connector.OccupationWindow{From: paramFrom, To: paramTo}
+	scopedCalendar := connector.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: connector.ParamScopedPath, Required: true}
+	account := connector.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: connector.ParamTarget, Required: true}
 	title := valueParam(paramTitle, "calendar.param.title", true)
 	from := valueParam(paramFrom, "calendar.param.from", true)
 	to := valueParam(paramTo, "calendar.param.to", true)
@@ -288,55 +289,55 @@ func TestTheConnectorDeclaresItsOperationsInTheirOrder(t *testing.T) {
 	want := []declaredOperation{
 		{
 			name: operationCalendars, help: "calendar.op.calendars", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
-			params: []contracts.OperationParam{account},
+			params: []connector.OperationParam{account},
 		},
 		{
 			name: operationEvents, help: "calendar.op.events", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
-			maxDataBytes: maxEventsBytes, window: window, params: []contracts.OperationParam{account, from, to, zone},
+			maxDataBytes: maxEventsBytes, window: window, params: []connector.OperationParam{account, from, to, zone},
 		},
 		{
 			name: operationFree, help: "calendar.op.free", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
-			window: window, params: []contracts.OperationParam{account, from, to, zone, valueParam(paramMinutes, "calendar.param.minutes", true)},
+			window: window, params: []connector.OperationParam{account, from, to, zone, valueParam(paramMinutes, "calendar.param.minutes", true)},
 		},
 		{
 			name: operationCreate, help: "calendar.op.create", resource: contracts.ResourceConnection, effect: contracts.EffectWrite, proposable: true,
-			window: window, params: []contracts.OperationParam{account, scopedCalendar, title, from, to, zone},
+			window: window, params: []connector.OperationParam{account, scopedCalendar, title, from, to, zone},
 		},
 		{
 			name: operationRemind, help: "calendar.op.remind", resource: contracts.ResourceConnection, effect: contracts.EffectWrite, proposable: true,
-			params: []contracts.OperationParam{account, scopedCalendar, title, valueParam(paramAt, "calendar.param.at", true)},
+			params: []connector.OperationParam{account, scopedCalendar, title, valueParam(paramAt, "calendar.param.at", true)},
 		},
 		{
 			name: operationReminders, help: "calendar.op.reminders", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
-			params: []contracts.OperationParam{account},
+			params: []connector.OperationParam{account},
 		},
 		{
 			name: operationUnremind, help: "calendar.op.unremind", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			params: []contracts.OperationParam{account, valueParam(paramReminder, "calendar.param.reminder", true)},
+			params: []connector.OperationParam{account, valueParam(paramReminder, "calendar.param.reminder", true)},
 		},
 		{
 			name: operationLink, help: "calendar.op.link", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			params: []contracts.OperationParam{account, meeting, session},
+			params: []connector.OperationParam{account, meeting, session},
 		},
 		{
 			name: operationUnlink, help: "calendar.op.unlink", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			params: []contracts.OperationParam{account, meeting, session},
+			params: []connector.OperationParam{account, meeting, session},
 		},
 		{
 			name: operationInvite, help: "calendar.op.invite", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			params: []contracts.OperationParam{account, scopedCalendar, valueParam(paramEvent, "calendar.param.event", true), emails},
+			params: []connector.OperationParam{account, scopedCalendar, valueParam(paramEvent, "calendar.param.event", true), emails},
 		},
 		{
 			name: operationBook, help: "calendar.op.book", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			window: window, params: []contracts.OperationParam{account, scopedCalendar, title, from, to, zone, emails},
+			window: window, params: []connector.OperationParam{account, scopedCalendar, title, from, to, zone, emails},
 		},
 		{
 			name: operationInvitation, help: "calendar.op.invitation", resource: contracts.ResourceConnection, effect: contracts.EffectRead,
-			params: []contracts.OperationParam{account, valueParam(paramUID, "calendar.param.uid", true), zone},
+			params: []connector.OperationParam{account, valueParam(paramUID, "calendar.param.uid", true), zone},
 		},
 		{
 			name: operationRespond, help: "calendar.op.respond", resource: contracts.ResourceConnection, effect: contracts.EffectAdmin,
-			params: []contracts.OperationParam{account, scopedCalendar, valueParam(paramUID, "calendar.param.uid", true), valueParam(paramAnswer, "calendar.param.answer", true)},
+			params: []connector.OperationParam{account, scopedCalendar, valueParam(paramUID, "calendar.param.uid", true), valueParam(paramAnswer, "calendar.param.answer", true)},
 		},
 	}
 	specs := connectorWith(googleBase).Operations()

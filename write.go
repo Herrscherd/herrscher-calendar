@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -105,7 +105,7 @@ func (s *service) exposes(calendar string) bool {
 	return slices.Contains(s.exposed, calendar)
 }
 
-func (s *service) place(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, attendees []attendee) (placement, error) {
+func (s *service) place(ctx context.Context, calendar, title string, win window, occupations []connector.Occupation, attendees []attendee) (placement, error) {
 	if !s.exposes(calendar) {
 		return placement{}, ErrCalendarHidden
 	}
@@ -131,7 +131,7 @@ func (s *service) place(ctx context.Context, calendar, title string, win window,
 	}}, nil
 }
 
-func (s *service) createEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation) (creation, error) {
+func (s *service) createEvent(ctx context.Context, calendar, title string, win window, occupations []connector.Occupation) (creation, error) {
 	decision, err := s.place(ctx, calendar, title, win, occupations, nil)
 	if err != nil {
 		return creation{}, err
@@ -161,10 +161,10 @@ func writeFailure(err error) error {
 }
 
 func unsent(err error) error {
-	return fmt.Errorf("%w: %w", contracts.ErrConnectorUnsent, err)
+	return fmt.Errorf("%w: %w", connector.ErrUnsent, err)
 }
 
-func (s *service) bookEvent(ctx context.Context, calendar, title string, win window, occupations []contracts.Occupation, emails []string) (booking, error) {
+func (s *service) bookEvent(ctx context.Context, calendar, title string, win window, occupations []connector.Occupation, emails []string) (booking, error) {
 	addresses, err := parseInvitees(emails)
 	if err != nil {
 		return booking{}, err
@@ -277,7 +277,7 @@ func (s *service) inviteParsed(ctx context.Context, calendar, eventID string, ad
 	return result, nil
 }
 
-func overlapsBusy(events []calendarEvent, occupations []contracts.Occupation, win window) bool {
+func overlapsBusy(events []calendarEvent, occupations []connector.Occupation, win window) bool {
 	for _, busy := range slices.Concat(busyIntervals(events), occupationIntervals(occupations)) {
 		if busy.start.Before(win.to) && win.from.Before(busy.end) {
 			return true

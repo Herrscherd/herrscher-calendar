@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func windowCall(values map[string]string) contracts.OperationCall {
-	return contracts.OperationCall{Values: values}
+func windowCall(values map[string]string) connector.OperationCall {
+	return connector.OperationCall{Values: values}
 }
 
 func TestAWindowReadsItsBoundsAndItsZone(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
@@ -36,7 +37,7 @@ func (t *peerTable) Peer(_ context.Context, name contracts.ConnectorName) (any, 
 	t.asked = append(t.asked, name.String())
 	value, held := t.peers[name.String()]
 	if !held {
-		return nil, &contracts.PeerAbsentError{Peer: name}
+		return nil, &connector.PeerAbsentError{Peer: name}
 	}
 	return value, nil
 }

@@ -10,6 +10,8 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/i18n"
 	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
+	"github.com/Herrscherd/herrscher-contracts/plugin"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 func declaredVerbs() []contracts.UIVerb {
@@ -22,13 +24,13 @@ func declaredVerbs() []contracts.UIVerb {
 	return verbs
 }
 
-func loadInterface(plugin contracts.Plugin) (contracts.UIBundle, error) {
-	bundle, err := contracts.LoadUI(&plugin)
+func loadInterface(registered plugin.Plugin) (ui.Bundle, error) {
+	bundle, err := plugin.LoadUI(&registered)
 	if err != nil {
-		return contracts.UIBundle{}, err
+		return ui.Bundle{}, err
 	}
 	if err := bundle.CheckVerbs(declaredVerbs()); err != nil {
-		return contracts.UIBundle{}, err
+		return ui.Bundle{}, err
 	}
 	return bundle, nil
 }
@@ -44,7 +46,7 @@ func mutatedUI(t *testing.T, from, to string) fs.FS {
 		if err != nil {
 			return err
 		}
-		if name == contracts.UIDeclarationFile {
+		if name == ui.DeclarationFile {
 			text := string(data)
 			if !strings.Contains(text, from) {
 				t.Fatalf("ui.json holds no %q to mutate", from)
@@ -60,8 +62,8 @@ func mutatedUI(t *testing.T, from, to string) fs.FS {
 	return files
 }
 
-func allBindings(block *contracts.UIBlock) []*contracts.UIBinding {
-	var found []*contracts.UIBinding
+func allBindings(block *ui.Block) []*ui.Binding {
+	var found []*ui.Binding
 	if block.Bind != nil {
 		found = append(found, block.Bind)
 	}
@@ -71,7 +73,7 @@ func allBindings(block *contracts.UIBlock) []*contracts.UIBinding {
 	return found
 }
 
-func allTextKeys(declaration contracts.UIDeclaration) []string {
+func allTextKeys(declaration ui.Declaration) []string {
 	var keys []string
 	for _, entry := range declaration.Rail {
 		keys = append(keys, entry.Label)
@@ -83,7 +85,7 @@ func allTextKeys(declaration contracts.UIDeclaration) []string {
 	return keys
 }
 
-func blockTextKeys(block *contracts.UIBlock) []string {
+func blockTextKeys(block *ui.Block) []string {
 	var keys []string
 	for _, text := range []string{block.Title, block.Empty} {
 		if text != "" {
@@ -100,11 +102,11 @@ func blockTextKeys(block *contracts.UIBlock) []string {
 }
 
 func TestTheInterfaceLoadsAndItsVerbsAreDeclared(t *testing.T) {
-	plugin := pluginDeclaration()
-	if err := contracts.ValidateUI(&plugin); err != nil {
+	registered := pluginDeclaration()
+	if err := plugin.ValidateUI(&registered); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadInterface(plugin); err != nil {
+	if _, err := loadInterface(registered); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -185,17 +187,17 @@ func TestTheInterfaceRefusesABrokenDeclaration(t *testing.T) {
 		to   string
 		want error
 	}{
-		{name: "unknown text key", from: `"calendar.ui.rail.reminders"`, to: `"calendar.ui.rail.missing"`, want: contracts.ErrUIText},
-		{name: "view not declared", from: `"opens": "google-calendar.calendars"`, to: `"opens": "google-calendar.nope"`, want: contracts.ErrUIOpens},
-		{name: "binding reads an undeclared verb", from: `"reminders"]`, to: `"nope"]`, want: contracts.ErrUIVerb},
-		{name: "binding reads a writing verb", from: `"reminders"]`, to: `"remind"]`, want: contracts.ErrUIWrite},
-		{name: "binding refreshes too often", from: `"everySeconds": 300`, to: `"everySeconds": 1`, want: contracts.ErrUIBinding},
+		{name: "unknown text key", from: `"calendar.ui.rail.reminders"`, to: `"calendar.ui.rail.missing"`, want: ui.ErrText},
+		{name: "view not declared", from: `"opens": "google-calendar.calendars"`, to: `"opens": "google-calendar.nope"`, want: ui.ErrOpens},
+		{name: "binding reads an undeclared verb", from: `"reminders"]`, to: `"nope"]`, want: ui.ErrVerb},
+		{name: "binding reads a writing verb", from: `"reminders"]`, to: `"remind"]`, want: ui.ErrWrite},
+		{name: "binding refreshes too often", from: `"everySeconds": 300`, to: `"everySeconds": 1`, want: ui.ErrBinding},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plugin := pluginDeclaration()
-			plugin.UI = mutatedUI(t, tc.from, tc.to)
-			if _, err := loadInterface(plugin); !errors.Is(err, tc.want) {
+			registered := pluginDeclaration()
+			registered.UI = mutatedUI(t, tc.from, tc.to)
+			if _, err := loadInterface(registered); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})

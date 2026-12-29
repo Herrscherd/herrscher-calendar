@@ -6,33 +6,34 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func agendaOperations(reminders *reminderLedger) []contracts.Operation[*service] {
-	return []contracts.Operation[*service]{
-		contracts.NewOperation(contracts.OperationSpec{
+func agendaOperations(reminders *reminderLedger) []connector.Operation[*service] {
+	return []connector.Operation[*service]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationCalendars, Help: "calendar.op.calendars", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
-			Params: []contracts.OperationParam{accountParam()},
+			Params: []connector.OperationParam{accountParam()},
 		}, messaged(listCalendars)).WithText(calendarsText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationEvents, Help: "calendar.op.events", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
 			},
 			MaxDataBytes: maxEventsBytes,
 			Occupations:  occupationsFromTo(),
 		}, messaged(listEvents(reminders))).WithText(eventsText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationFree, Help: "calendar.op.free", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				accountParam(), fromParam(), toParam(), zoneParam(),
-				{Name: paramMinutes, Help: "calendar.param.minutes", Role: contracts.ParamValue, Required: true},
+				{Name: paramMinutes, Help: "calendar.param.minutes", Role: connector.ParamValue, Required: true},
 			},
 			Occupations: occupationsFromTo(),
 		}, messaged(freeSlots(reminders))).WithText(freeText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationCreate, Help: "calendar.op.create", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				accountParam(), calendarParam(), titleParam(), fromParam(), toParam(), zoneParam(),
 			},
 			Occupations: occupationsFromTo(),
@@ -40,43 +41,43 @@ func agendaOperations(reminders *reminderLedger) []contracts.Operation[*service]
 	}
 }
 
-func occupationsFromTo() *contracts.OccupationWindow {
-	return &contracts.OccupationWindow{From: paramFrom, To: paramTo}
+func occupationsFromTo() *connector.OccupationWindow {
+	return &connector.OccupationWindow{From: paramFrom, To: paramTo}
 }
 
-func listCalendars(ctx context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func listCalendars(ctx context.Context, account *service, _ connector.OperationCall) (connector.OperationOutput, error) {
 	entries, err := account.calendarList(ctx)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	listings := make([]calendarListing, 0, len(entries))
 	for _, entry := range entries {
 		listings = append(listings, calendarListing{ID: entry.ID, Name: cleanText(entry.Summary), Exposed: account.sees(entry)})
 	}
-	return contracts.OperationOutput{Data: listings}, nil
+	return connector.OperationOutput{Data: listings}, nil
 }
 
-func listEvents(reminders *reminderLedger) func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func listEvents(reminders *reminderLedger) func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 		win, err := readWindow(call)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		reading, err := account.eventsWithin(ctx, win)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		remembered, err := reminders.eventsWithin(account.state, win)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		events := slices.Concat(reading.events, occupationEvents(call.Occupations), remembered)
 		sortEvents(events)
-		return contracts.OperationOutput{Data: publicEvents(events), Meta: reading.meta(call)}, nil
+		return connector.OperationOutput{Data: publicEvents(events), Meta: reading.meta(call)}, nil
 	}
 }
 
-func occupationEvents(occupations []contracts.Occupation) []calendarEvent {
+func occupationEvents(occupations []connector.Occupation) []calendarEvent {
 	events := make([]calendarEvent, 0, len(occupations))
 	for _, occupation := range occupations {
 		events = append(events, calendarEvent{Title: occupation.Title, Start: occupation.Start, Origin: occupation.Origin})
@@ -84,26 +85,26 @@ func occupationEvents(occupations []contracts.Occupation) []calendarEvent {
 	return events
 }
 
-func freeSlots(reminders *reminderLedger) func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func freeSlots(reminders *reminderLedger) func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 		win, err := readWindow(call)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		minimum, err := readMinutes(call)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		if call.OccupationsCapped {
-			return contracts.OperationOutput{}, ErrOccupationsCapped
+			return connector.OperationOutput{}, ErrOccupationsCapped
 		}
 		reading, err := account.eventsWithin(ctx, win)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		windows, err := reminders.freeWithin(account.state, reading.events, occupationIntervals(call.Occupations), win, minimum)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		slots := make([]freeSlot, 0, len(windows))
 		for _, window := range windows {
@@ -113,24 +114,24 @@ func freeSlots(reminders *reminderLedger) func(ctx context.Context, account *ser
 				Minutes: int(window.duration() / time.Minute),
 			})
 		}
-		return contracts.OperationOutput{Data: slots, Meta: reading.meta(call)}, nil
+		return connector.OperationOutput{Data: slots, Meta: reading.meta(call)}, nil
 	}
 }
 
-func createEventCall(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func createEventCall(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 	win, err := readWindow(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if call.OccupationsCapped {
-		return contracts.OperationOutput{}, ErrOccupationsCapped
+		return connector.OperationOutput{}, ErrOccupationsCapped
 	}
 	title, _ := call.Value(paramTitle)
 	result, err := account.createEvent(ctx, call.Path(paramCalendar).String(), title, win, call.Occupations)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: result}, nil
+	return connector.OperationOutput{Data: result}, nil
 }
 
 func sortEvents(events []calendarEvent) {

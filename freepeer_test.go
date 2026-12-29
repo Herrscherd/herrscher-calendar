@@ -13,6 +13,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-calendar/calendarapi"
 )
@@ -43,7 +44,7 @@ func timedEvent(from, to time.Time) calendarAnswer {
 	return calendarAnswer{body: `{"items":[{"id":"e1","summary":"Point budget","start":{"dateTime":` + strconv.Quote(from.Format(time.RFC3339)) + `},"end":{"dateTime":` + strconv.Quote(to.Format(time.RFC3339)) + `}}]}`}
 }
 
-func finderOf(t *testing.T, base string, config contracts.ConnectorConfig) calendarapi.FreeSlotFinder {
+func finderOf(t *testing.T, base string, config connector.Config) calendarapi.FreeSlotFinder {
 	t.Helper()
 	value, err := connectorWith(base).Peer(t.Context(), config, tokenSecrets(t))
 	if err != nil {
@@ -115,7 +116,7 @@ func TestAPeerFindsTheSlotsThatFreeAnswers(t *testing.T) {
 		paramZone:    "Europe/Paris",
 		paramMinutes: "30",
 	})
-	call.Occupations = []contracts.Occupation{{Start: run, Title: "Tâche", Origin: contracts.OccupationOriginSchedule}}
+	call.Occupations = []connector.Occupation{{Start: run, Title: "Tâche", Origin: connector.OccupationOriginSchedule}}
 	output, err := freeSlots(ledger)(t.Context(), account, call)
 	if err != nil {
 		t.Fatalf("freeSlots: %v", err)
@@ -201,7 +202,7 @@ func TestFreeRefusesToAnswerWithoutOneOfItsCalendars(t *testing.T) {
 	}
 }
 
-func keepCopy(t *testing.T, config contracts.ConnectorConfig, query calendarapi.FreeSlotQuery, events ...rawEvent) time.Time {
+func keepCopy(t *testing.T, config connector.Config, query calendarapi.FreeSlotQuery, events ...rawEvent) time.Time {
 	t.Helper()
 	state := instanceDir(config.Dir, config.Instance)
 	makeStateDir(t, state)

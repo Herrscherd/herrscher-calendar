@@ -11,6 +11,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -67,7 +68,7 @@ type prepper struct {
 	unrecorded map[string][]string
 }
 
-func prepLead(config contracts.ConnectorConfig) (time.Duration, error) {
+func prepLead(config connector.Config) (time.Duration, error) {
 	raw := strings.TrimSpace(config.Settings.Get(settingPrepMinutes))
 	if raw == "" {
 		return defaultPrepMinutes * time.Minute, nil
@@ -93,7 +94,7 @@ func (p *prepper) endpoint() string {
 	return p.base
 }
 
-func (p *prepper) events(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets, lead time.Duration, now time.Time) ([]rawEvent, error) {
+func (p *prepper) events(ctx context.Context, config connector.Config, secrets connector.Secrets, lead time.Duration, now time.Time) ([]rawEvent, error) {
 	name := config.Instance.String()
 	p.mu.Lock()
 	cached, ok := p.windows[name]
@@ -118,7 +119,7 @@ func (p *prepper) events(ctx context.Context, config contracts.ConnectorConfig, 
 	return raws, nil
 }
 
-func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+func (p *prepper) due(ctx context.Context, config connector.Config, secrets connector.Secrets) ([]connector.OperatorNotice, error) {
 	if config.Dir == "" {
 		return nil, nil
 	}
@@ -140,7 +141,7 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	if err != nil {
 		return nil, err
 	}
-	var notices []contracts.OperatorNotice
+	var notices []connector.OperatorNotice
 	for _, key := range ledger.Withdrawing {
 		notices = append(notices, withdrawNotice(key))
 	}
@@ -151,7 +152,7 @@ func (p *prepper) due(ctx context.Context, config contracts.ConnectorConfig, sec
 	return append(notices, absent...), errors.Join(searchErr, announceErr, absenceErr)
 }
 
-func (p *prepper) absenceNotices(state string, config contracts.ConnectorConfig, ledger prepLedgerDocument, round dueRound) ([]contracts.OperatorNotice, error) {
+func (p *prepper) absenceNotices(state string, config connector.Config, ledger prepLedgerDocument, round dueRound) ([]connector.OperatorNotice, error) {
 	if round.searched && len(round.absent) == 0 && len(ledger.AbsentSeen) > 0 {
 		if err := p.forgetAbsence(state); err != nil {
 			return nil, err
@@ -175,13 +176,13 @@ func convertEvents(raws []rawEvent) ([]calendarEvent, map[string]bool, error) {
 }
 
 type dueRound struct {
-	notices   []contracts.OperatorNotice
+	notices   []connector.OperatorNotice
 	announced []string
 	absent    []string
 	searched  bool
 }
 
-func dueMeetings(ctx context.Context, config contracts.ConnectorConfig, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
+func dueMeetings(ctx context.Context, config connector.Config, raws []rawEvent, events []calendarEvent, ledger prepLedgerDocument, now time.Time, lead time.Duration) (dueRound, error) {
 	var round dueRound
 	var failures error
 	for index := range events {
@@ -273,7 +274,7 @@ func eventOf(key string) string {
 	return key
 }
 
-func meetingNotice(key string, event calendarEvent, answer linkedAnswer, sessions []string) contracts.OperatorNotice {
+func meetingNotice(key string, event calendarEvent, answer linkedAnswer, sessions []string) connector.OperatorNotice {
 	linked := strings.Join(sessions, ", ")
 	noticeKey := keyMeetingPrep
 	switch {
@@ -284,7 +285,7 @@ func meetingNotice(key string, event calendarEvent, answer linkedAnswer, session
 	case linked != "":
 		noticeKey = keyMeetingPrepLinked
 	}
-	return contracts.OperatorNotice{
+	return connector.OperatorNotice{
 		ID:  prepPrefix + key,
 		Key: noticeKey,
 		Params: map[string]any{
@@ -296,8 +297,8 @@ func meetingNotice(key string, event calendarEvent, answer linkedAnswer, session
 	}
 }
 
-func withdrawNotice(key string) contracts.OperatorNotice {
-	return contracts.OperatorNotice{ID: prepPrefix + key, Key: keyMeetingPrep, Withdraw: true}
+func withdrawNotice(key string) connector.OperatorNotice {
+	return connector.OperatorNotice{ID: prepPrefix + key, Key: keyMeetingPrep, Withdraw: true}
 }
 
 func isPrepDue(event calendarEvent, now time.Time, lead time.Duration) bool {
@@ -308,16 +309,16 @@ func prepKey(event calendarEvent) string {
 	return event.Calendar + "|" + event.ID + "|" + event.Start.UTC().Format(time.RFC3339)
 }
 
-func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, absentNow []string) []contracts.OperatorNotice {
+func absentNotices(config connector.Config, ledger prepLedgerDocument, absentNow []string) []connector.OperatorNotice {
 	if len(absentNow) == 0 {
 		return nil
 	}
-	var notices []contracts.OperatorNotice
+	var notices []connector.OperatorNotice
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(absentNow))) {
 		if slices.Contains(ledger.AbsentSeen, name) {
 			continue
 		}
-		notices = append(notices, contracts.OperatorNotice{
+		notices = append(notices, connector.OperatorNotice{
 			ID:     absentPrefix + name,
 			Key:    keyMailAbsent,
 			Params: map[string]any{placeholderCalendar: config.Instance.String(), placeholderMail: name},
@@ -326,7 +327,7 @@ func absentNotices(config contracts.ConnectorConfig, ledger prepLedgerDocument, 
 	return notices
 }
 
-func (p *prepper) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
+func (p *prepper) acknowledge(_ context.Context, config connector.Config, _ connector.Secrets, ids []string) error {
 	if config.Dir == "" || len(ids) == 0 {
 		return nil
 	}
@@ -374,31 +375,31 @@ func (l *prepLedgerDocument) sessionsOf(event calendarEvent) []string {
 	return sessions
 }
 
-func linkOperations(prep *prepper) []contracts.Operation[*service] {
-	return []contracts.Operation[*service]{
-		contracts.NewOperation(contracts.OperationSpec{
+func linkOperations(prep *prepper) []connector.Operation[*service] {
+	return []connector.Operation[*service]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationLink, Help: "calendar.op.link", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
+			Params: []connector.OperationParam{accountParam(), meetingParam(), sessionParam()},
 		}, messaged(prep.link)),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationUnlink, Help: "calendar.op.unlink", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{accountParam(), meetingParam(), sessionParam()},
+			Params: []connector.OperationParam{accountParam(), meetingParam(), sessionParam()},
 		}, messaged(prep.unlink)),
 	}
 }
 
-func meetingParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramMeeting, Help: "calendar.param.meeting", Role: contracts.ParamValue, Required: true}
+func meetingParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramMeeting, Help: "calendar.param.meeting", Role: connector.ParamValue, Required: true}
 }
 
-func sessionParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramSession, Help: "calendar.param.session", Role: contracts.ParamValue, Required: true}
+func sessionParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramSession, Help: "calendar.param.session", Role: connector.ParamValue, Required: true}
 }
 
-func (p *prepper) link(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func (p *prepper) link(_ context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 	link, err := sessionLinkOf(account, call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	err = p.update(account.state, func(ledger *prepLedgerDocument) bool {
 		if !slices.Contains(ledger.Links, link) {
@@ -407,27 +408,27 @@ func (p *prepper) link(_ context.Context, account *service, call contracts.Opera
 		return true
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: link}, nil
+	return connector.OperationOutput{Data: link}, nil
 }
 
-func (p *prepper) unlink(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func (p *prepper) unlink(_ context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 	link, err := sessionLinkOf(account, call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	err = p.update(account.state, func(ledger *prepLedgerDocument) bool {
 		ledger.Links = slices.DeleteFunc(ledger.Links, func(item sessionLink) bool { return item == link })
 		return true
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: link}, nil
+	return connector.OperationOutput{Data: link}, nil
 }
 
-func sessionLinkOf(account *service, call contracts.OperationCall) (sessionLink, error) {
+func sessionLinkOf(account *service, call connector.OperationCall) (sessionLink, error) {
 	meeting, _ := call.Value(paramMeeting)
 	session, _ := call.Value(paramSession)
 	if account.state == "" {

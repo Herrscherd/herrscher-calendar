@@ -11,6 +11,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -130,7 +131,7 @@ func (l *reminderLedger) eventsWithin(state string, win window) ([]calendarEvent
 	return events, nil
 }
 
-func (l *reminderLedger) due(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+func (l *reminderLedger) due(_ context.Context, config connector.Config, _ connector.Secrets) ([]connector.OperatorNotice, error) {
 	if config.Dir == "" {
 		return nil, nil
 	}
@@ -141,12 +142,12 @@ func (l *reminderLedger) due(_ context.Context, config contracts.ConnectorConfig
 		return nil, err
 	}
 	now := time.Now()
-	var notices []contracts.OperatorNotice
+	var notices []connector.OperatorNotice
 	for _, item := range reminders {
 		if item.Fired || item.At.After(now) {
 			continue
 		}
-		notices = append(notices, contracts.OperatorNotice{
+		notices = append(notices, connector.OperatorNotice{
 			ID:     item.ID,
 			Key:    keyReminderDue,
 			Params: map[string]any{placeholderTitle: item.Title, placeholderAt: item.At.Format(time.RFC3339)},
@@ -155,15 +156,15 @@ func (l *reminderLedger) due(_ context.Context, config contracts.ConnectorConfig
 	return notices, nil
 }
 
-func (l *reminderLedger) guardForget(forget func(context.Context, contracts.ConnectorConfig) error) func(context.Context, contracts.ConnectorConfig) error {
-	return func(ctx context.Context, config contracts.ConnectorConfig) error {
+func (l *reminderLedger) guardForget(forget func(context.Context, connector.Config) error) func(context.Context, connector.Config) error {
+	return func(ctx context.Context, config connector.Config) error {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		return forget(ctx, config)
 	}
 }
 
-func (l *reminderLedger) acknowledge(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
+func (l *reminderLedger) acknowledge(_ context.Context, config connector.Config, _ connector.Secrets, ids []string) error {
 	if config.Dir == "" || len(ids) == 0 {
 		return nil
 	}
@@ -191,38 +192,38 @@ func (l *reminderLedger) acknowledge(_ context.Context, config contracts.Connect
 	return l.save(state, reminders)
 }
 
-func (l *reminderLedger) remember(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func (l *reminderLedger) remember(_ context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 	title, _ := call.Value(paramTitle)
 	raw, _ := call.Value(paramAt)
 	moment, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return contracts.OperationOutput{}, ErrRemindAt
+		return connector.OperationOutput{}, ErrRemindAt
 	}
 	added, err := l.add(account, call.Path(paramCalendar).String(), title, moment)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: added}, nil
+	return connector.OperationOutput{Data: added}, nil
 }
 
-func (l *reminderLedger) listed(_ context.Context, account *service, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func (l *reminderLedger) listed(_ context.Context, account *service, _ connector.OperationCall) (connector.OperationOutput, error) {
 	reminders, err := l.list(account)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if reminders == nil {
 		reminders = []reminder{}
 	}
-	return contracts.OperationOutput{Data: reminders}, nil
+	return connector.OperationOutput{Data: reminders}, nil
 }
 
-func (l *reminderLedger) forget(_ context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func (l *reminderLedger) forget(_ context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramReminder)
 	removed, err := l.remove(account, identifier)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: removed}, nil
+	return connector.OperationOutput{Data: removed}, nil
 }
 
 func newReminderID() (string, error) {
@@ -233,27 +234,27 @@ func newReminderID() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func reminderParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramReminder, Help: "calendar.param.reminder", Role: contracts.ParamValue, Required: true}
+func reminderParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramReminder, Help: "calendar.param.reminder", Role: connector.ParamValue, Required: true}
 }
 
-func atParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramAt, Help: "calendar.param.at", Role: contracts.ParamValue, Required: true}
+func atParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramAt, Help: "calendar.param.at", Role: connector.ParamValue, Required: true}
 }
 
-func reminderOperations(reminders *reminderLedger) []contracts.Operation[*service] {
-	return []contracts.Operation[*service]{
-		contracts.NewOperation(contracts.OperationSpec{
+func reminderOperations(reminders *reminderLedger) []connector.Operation[*service] {
+	return []connector.Operation[*service]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRemind, Help: "calendar.op.remind", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
-			Params: []contracts.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
+			Params: []connector.OperationParam{accountParam(), calendarParam(), titleParam(), atParam()},
 		}, messaged(reminders.remember)).WithText(remindText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationReminders, Help: "calendar.op.reminders", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
-			Params: []contracts.OperationParam{accountParam()},
+			Params: []connector.OperationParam{accountParam()},
 		}, messaged(reminders.listed)).WithText(remindersText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationUnremind, Help: "calendar.op.unremind", Resource: contracts.ResourceConnection, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{accountParam(), reminderParam()},
+			Params: []connector.OperationParam{accountParam(), reminderParam()},
 		}, messaged(reminders.forget)).WithText(unremindText),
 	}
 }

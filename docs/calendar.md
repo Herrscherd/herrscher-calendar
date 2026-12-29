@@ -40,4 +40,4 @@ An attendee of an event that cannot be read is ignored: the event and its invita
 - The mail search names at most the first 50 people invited to a meeting, so a mail exchanged only between later guests is not found. The notice says that the search was partial.
 - One search reads at most 50 mails per listed instance. A meeting whose notice is acknowledged is not searched again; until then, each round searches again, for instance after a failed search or a failed delivery.
 - The events of a meeting are read from the cache refreshed every 10 minutes, so a change in Google Calendar is reflected with that delay.
-- Absence of a listed mail instance is detected from `contracts.ErrPeerAbsent`, which the host returns when the instance is no longer held; the calendar does not inspect the instance itself.
+- Absence of a listed mail instance is detected from `connector.ErrPeerAbsent`, which the host returns when the instance is no longer held; the calendar does not inspect the instance itself.

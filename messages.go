@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -131,22 +131,22 @@ func withMessage(err error) error {
 	return err
 }
 
-func messaged(handler func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error)) func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func messaged(handler func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error)) func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 		output, err := handler(ctx, account, call)
 		return output, withMessage(err)
 	}
 }
 
-func writing(handler func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error)) func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, account *service, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func writing(handler func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error)) func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, account *service, call connector.OperationCall) (connector.OperationOutput, error) {
 		output, err := handler(ctx, account, call)
 		return output, writeFailure(err)
 	}
 }
 
-func synced(handler func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
-	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
+func synced(handler func(context.Context, connector.Config, connector.Secrets) error) func(context.Context, connector.Config, connector.Secrets) error {
+	return func(ctx context.Context, config connector.Config, secrets connector.Secrets) error {
 		return withMessage(handler(ctx, config, secrets))
 	}
 }

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func invitationText(view contracts.TextView) (string, error) {
+func invitationText(view connector.TextView) (string, error) {
 	var result invitationView
 	if err := json.Unmarshal(view.Data, &result); err != nil {
 		return "", err
@@ -50,7 +50,7 @@ func invitationText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func respondText(view contracts.TextView) (string, error) {
+func respondText(view connector.TextView) (string, error) {
 	var result respondResult
 	if err := json.Unmarshal(view.Data, &result); err != nil {
 		return "", err
@@ -66,7 +66,7 @@ func respondText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func responseLabel(view contracts.TextView, status string) string {
+func responseLabel(view connector.TextView, status string) string {
 	key := "calendar.response.none"
 	switch status {
 	case "accepted":

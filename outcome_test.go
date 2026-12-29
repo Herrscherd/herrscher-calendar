@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func bookedAnswer(t *testing.T, writer http.ResponseWriter, kept bool) {
@@ -60,7 +60,7 @@ func TestBookPatchRefusedIsNotUnknownAndPatchLostIsUnknown(t *testing.T) {
 			writer.WriteHeader(http.StatusBadRequest)
 		}
 	}, true)
-	if errors.Is(refused, ErrOutcomeUnknown) || errors.Is(refused, contracts.ErrConnectorUnsent) {
+	if errors.Is(refused, ErrOutcomeUnknown) || errors.Is(refused, connector.ErrUnsent) {
 		t.Fatalf("a refused PATCH: err = %v, want its own refusal", refused)
 	}
 	lost := bookAgainst(t, func(writer http.ResponseWriter, request *http.Request) {
@@ -87,7 +87,7 @@ func TestBookReadFailureDuringResumeIsUnsent(t *testing.T) {
 		}
 	})
 	_, err := writing(bookCall)(t.Context(), service, bookCallFor(t, primaryCalendar))
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || errors.Is(err, ErrOutcomeUnknown) {
+	if !errors.Is(err, connector.ErrUnsent) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
 	}
 	if writes.Load() != 0 {

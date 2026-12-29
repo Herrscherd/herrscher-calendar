@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func spelledText(key string, params map[string]any) string {
@@ -41,10 +42,10 @@ func TestEveryOperationWithATextRendersItsOwnAnswer(t *testing.T) {
 		{"invitation", operationInvitation, `{"title":"Point","status":"cancelled"}`, "calendar.invitation.title Title=Point\ncalendar.invitation.cancelled"},
 		{"respond", operationRespond, `{"response":"accepted","changed":true}`, "calendar.respond.written Response=calendar.response.accepted"},
 	}
-	connector := connectorWith(googleBase)
+	conn := connectorWith(googleBase)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := connector.Text(tc.operation, contracts.TextView{Data: json.RawMessage(tc.data), Text: spelledText})
+			got, err := conn.Text(tc.operation, connector.TextView{Data: json.RawMessage(tc.data), Text: spelledText})
 			if err != nil {
 				t.Fatalf("Text(%s): %v", tc.operation, err)
 			}
@@ -57,7 +58,7 @@ func TestEveryOperationWithATextRendersItsOwnAnswer(t *testing.T) {
 
 func TestAnOperationWithoutATextLeavesItsDataToTheHost(t *testing.T) {
 	for _, operation := range []string{operationLink, operationUnlink, operationInvite, operationBook} {
-		if _, err := connectorWith(googleBase).Text(operation, contracts.TextView{Text: spelledText}); !errors.Is(err, contracts.ErrNoText) {
+		if _, err := connectorWith(googleBase).Text(operation, connector.TextView{Text: spelledText}); !errors.Is(err, connector.ErrNoText) {
 			t.Errorf("Text(%s) = %v, want ErrNoText", operation, err)
 		}
 	}
@@ -68,11 +69,11 @@ func TestEveryDeclaredOperationThatFailsNamesItsMessage(t *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
-	connector := connectorWith(server.URL)
+	conn := connectorWith(server.URL)
 	name := mustName(t, "perso")
-	instance, err := connector.Build(t.Context(), contracts.ConnectorConfig{
+	instance, err := conn.Build(t.Context(), connector.Config{
 		Instance: name,
-		Kind:     connector.Kinds()[0].Name,
+		Kind:     conn.Kinds()[0].Name,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client", settingCalendars: primaryCalendar}},
 	}, tokenSecrets(t))
 	if err != nil {
@@ -90,7 +91,7 @@ func TestEveryDeclaredOperationThatFailsNamesItsMessage(t *testing.T) {
 		operationRemind: keyStateDirMissing, operationReminders: keyStateDirMissing, operationUnremind: keyStateDirMissing,
 		operationLink: keyStateDirMissing, operationUnlink: keyStateDirMissing,
 	}
-	for _, spec := range connector.Operations() {
+	for _, spec := range conn.Operations() {
 		t.Run(spec.Name, func(t *testing.T) {
 			_, err := instance.Run(t.Context(), spec.Name, call)
 			var keyed keyedError

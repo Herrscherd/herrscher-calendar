@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const testCalendar = "primary"
@@ -56,8 +56,8 @@ func TestAReminderWithoutATitleIsRefused(t *testing.T) {
 
 func TestARemindTimeThatIsNotRFC3339IsRefused(t *testing.T) {
 	ledger := &reminderLedger{}
-	call := contracts.OperationCall{
-		Paths:  map[string]contracts.ScopedPath{paramCalendar: {}},
+	call := connector.OperationCall{
+		Paths:  map[string]connector.ScopedPath{paramCalendar: {}},
 		Values: map[string]string{paramTitle: "call", paramAt: "tomorrow morning"},
 	}
 	if _, err := ledger.remember(context.Background(), &service{state: t.TempDir(), exposed: []string{testCalendar}}, call); !errors.Is(err, ErrRemindAt) {
@@ -312,7 +312,7 @@ func TestRemindWaitsForAnInstanceBeingForgotten(t *testing.T) {
 	account := &service{state: state, exposed: []string{testCalendar}}
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	forgetting := ledger.guardForget(func(context.Context, contracts.ConnectorConfig) error {
+	forgetting := ledger.guardForget(func(context.Context, connector.Config) error {
 		close(entered)
 		<-release
 		return nil

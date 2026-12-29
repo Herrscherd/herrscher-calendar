@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const testToken = "ya29.test-token-value"
 
 func tokenSecrets(t *testing.T) keptSecrets {
 	t.Helper()
-	return keptSecrets{contracts.ConnectorAccessToken: testToken}
+	return keptSecrets{connector.AccessToken: testToken}
 }
 
 func serve(t *testing.T, handler http.HandlerFunc) *service {
@@ -97,7 +97,7 @@ func TestAMissingTokenStopsTheCall(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service := newService(server.URL, keptSecrets{}, []string{primaryCalendar})
-	if _, err := service.calendarList(context.Background()); !errors.Is(err, contracts.ErrConnectorSecretMissing) {
+	if _, err := service.calendarList(context.Background()); !errors.Is(err, connector.ErrSecretMissing) {
 		t.Fatalf("err = %v, want ErrConnectorSecretMissing", err)
 	}
 	if called {

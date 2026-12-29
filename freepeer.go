@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-calendar/calendarapi"
 )
@@ -19,7 +19,7 @@ type accountSlots struct {
 	reminders *reminderLedger
 }
 
-func (s slotSearch) peer(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (any, error) {
+func (s slotSearch) peer(_ context.Context, config connector.Config, secrets connector.Secrets) (any, error) {
 	account, err := newAccountService(s.base, config, secrets)
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func peerFailure(err error) error {
 			return ended
 		}
 	}
-	for _, refused := range []error{ErrAccessRefused, ErrAccessDenied, ErrNotFound, contracts.ErrConnectorSecretMissing} {
+	for _, refused := range []error{ErrAccessRefused, ErrAccessDenied, ErrNotFound, connector.ErrSecretMissing} {
 		if errors.Is(err, refused) {
 			return calendarapi.ErrFreeSlotAccess
 		}

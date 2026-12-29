@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 type recordedCall struct {
@@ -413,12 +413,12 @@ func TestTheInviteHandlerTakesItsCalendarFromThePath(t *testing.T) {
 		}
 		reply(t, writer, `{"etag":"\"v1\"","id":"ev1"}`)
 	})
-	calendar, err := contracts.ParseScopedPath(primaryCalendar)
+	calendar, err := connector.ParseScopedPath(primaryCalendar)
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := contracts.OperationCall{
-		Paths:  map[string]contracts.ScopedPath{paramCalendar: calendar},
+	call := connector.OperationCall{
+		Paths:  map[string]connector.ScopedPath{paramCalendar: calendar},
 		Values: map[string]string{paramEvent: "ev1", paramEmails: "ana@example.com"},
 	}
 	if _, err := inviteCall(context.Background(), service, call); err != nil {

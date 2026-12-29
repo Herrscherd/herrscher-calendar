@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 //go:embed locales
@@ -28,7 +28,7 @@ func (localeRoot) Open(name string) (fs.File, error) {
 	return file, nil
 }
 
-func calendarsText(view contracts.TextView) (string, error) {
+func calendarsText(view connector.TextView) (string, error) {
 	var listings []calendarListing
 	if err := json.Unmarshal(view.Data, &listings); err != nil {
 		return "", err
@@ -47,7 +47,7 @@ func calendarsText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func eventsText(view contracts.TextView) (string, error) {
+func eventsText(view connector.TextView) (string, error) {
 	var events []calendarEvent
 	if err := json.Unmarshal(view.Data, &events); err != nil {
 		return "", err
@@ -66,7 +66,7 @@ func eventsText(view contracts.TextView) (string, error) {
 	return withNotice(notice, strings.Join(lines, "\n")), nil
 }
 
-func eventLine(view contracts.TextView, event *calendarEvent) string {
+func eventLine(view connector.TextView, event *calendarEvent) string {
 	title := event.Title
 	if title == "" {
 		title = view.Text("calendar.events.untitled", nil)
@@ -80,7 +80,7 @@ func eventLine(view contracts.TextView, event *calendarEvent) string {
 	}
 	source := event.Calendar
 	switch event.Origin {
-	case contracts.OccupationOriginSchedule:
+	case connector.OccupationOriginSchedule:
 		source = view.Text("calendar.origin.schedule", nil)
 	case originReminder:
 		source = view.Text("calendar.origin.reminder", nil)
@@ -88,7 +88,7 @@ func eventLine(view contracts.TextView, event *calendarEvent) string {
 	return strings.Join([]string{when, title, source}, "  ")
 }
 
-func createText(view contracts.TextView) (string, error) {
+func createText(view connector.TextView) (string, error) {
 	var result creation
 	if err := json.Unmarshal(view.Data, &result); err != nil {
 		return "", err
@@ -100,7 +100,7 @@ func createText(view contracts.TextView) (string, error) {
 	return view.Text(key, map[string]any{placeholderTitle: result.Event.Title, placeholderStart: result.Event.Start.Format(time.RFC3339)}), nil
 }
 
-func freeText(view contracts.TextView) (string, error) {
+func freeText(view connector.TextView) (string, error) {
 	var slots []freeSlot
 	if err := json.Unmarshal(view.Data, &slots); err != nil {
 		return "", err
@@ -120,7 +120,7 @@ func freeText(view contracts.TextView) (string, error) {
 	return withNotice(notice, strings.Join(lines, "\n")), nil
 }
 
-func notices(view contracts.TextView) (string, error) {
+func notices(view connector.TextView) (string, error) {
 	if len(view.Meta) == 0 {
 		return "", nil
 	}
@@ -138,7 +138,7 @@ func notices(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func remindText(view contracts.TextView) (string, error) {
+func remindText(view connector.TextView) (string, error) {
 	var added reminder
 	if err := json.Unmarshal(view.Data, &added); err != nil {
 		return "", err
@@ -146,7 +146,7 @@ func remindText(view contracts.TextView) (string, error) {
 	return view.Text("calendar.remind.created", map[string]any{placeholderTitle: added.Title, placeholderAt: added.At.Format(time.RFC3339)}), nil
 }
 
-func remindersText(view contracts.TextView) (string, error) {
+func remindersText(view connector.TextView) (string, error) {
 	var reminders []reminder
 	if err := json.Unmarshal(view.Data, &reminders); err != nil {
 		return "", err
@@ -165,7 +165,7 @@ func remindersText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func unremindText(view contracts.TextView) (string, error) {
+func unremindText(view connector.TextView) (string, error) {
 	var removed reminder
 	if err := json.Unmarshal(view.Data, &removed); err != nil {
 		return "", err

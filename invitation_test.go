@@ -10,6 +10,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const invitationJSON = `{"id":"ev1","iCalUID":"uid1@example.com","etag":"\"v1\"","status":"confirmed","summary":"Revue","location":"Salle 3","organizer":{"email":"boss@example.com"},"start":{"dateTime":"2099-03-28T10:00:00+01:00"},"end":{"dateTime":"2099-03-28T11:00:00+01:00"},"attendees":[{"email":"ana@example.com","responseStatus":"accepted"},{"email":"me@example.com","responseStatus":"needsAction","self":true}]}`
@@ -153,7 +154,7 @@ func TestInvitationRefusesAnUnknownOrMalformedUID(t *testing.T) {
 }
 
 func TestInvitationAndAnswerTextsSayWhatHappened(t *testing.T) {
-	view := contracts.TextView{Text: func(key string, _ map[string]any) string { return key }}
+	view := connector.TextView{Text: func(key string, _ map[string]any) string { return key }}
 	view.Data = json.RawMessage(`{"Title":"Revue","Response":"needsAction","Recurring":true,"Conflicts":[]}`)
 	text, err := invitationText(view)
 	if err != nil {

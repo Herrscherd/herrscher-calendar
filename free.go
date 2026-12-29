@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const occupationBlock = time.Minute
@@ -31,7 +31,7 @@ func busyIntervals(events []calendarEvent) []interval {
 	return busy
 }
 
-func occupationIntervals(occupations []contracts.Occupation) []interval {
+func occupationIntervals(occupations []connector.Occupation) []interval {
 	busy := make([]interval, 0, len(occupations))
 	for _, occupation := range occupations {
 		busy = append(busy, interval{start: occupation.Start, end: occupation.Start.Add(occupationBlock)})
