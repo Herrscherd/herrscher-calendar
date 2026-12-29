@@ -211,7 +211,7 @@ func TestBookHandlerMarksARefusalBeforeTheWriteAsUnsent(t *testing.T) {
 	call := bookCallFor(t, "hidden@example.com")
 	_, err := writing(bookCall)(context.Background(), service, call)
 	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrCalendarHidden) {
-		t.Fatalf("err = %v, want ErrConnectorUnsent wrapping ErrCalendarHidden", err)
+		t.Fatalf("err = %v, want connector.ErrUnsent wrapping ErrCalendarHidden", err)
 	}
 }
 

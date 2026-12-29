@@ -75,14 +75,14 @@ func runWrite(t *testing.T, operation writeOperation, write http.HandlerFunc) er
 func wantUnsent(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, connector.ErrUnsent) || errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
+		t.Fatalf("err = %v, want connector.ErrUnsent and not ErrOutcomeUnknown", err)
 	}
 }
 
 func wantUnknown(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, connector.ErrUnsent) {
-		t.Fatalf("err = %v, want ErrOutcomeUnknown and not ErrConnectorUnsent", err)
+		t.Fatalf("err = %v, want ErrOutcomeUnknown and not connector.ErrUnsent", err)
 	}
 }
 
@@ -259,7 +259,7 @@ func TestEveryDeclaredWriteWithoutATokenTellsTheHostNothingLeft(t *testing.T) {
 			_, err := instance.Run(t.Context(), operation.name, call)
 			wantUnsent(t, err)
 			if !errors.Is(err, connector.ErrSecretMissing) {
-				t.Fatalf("err = %v, want ErrConnectorSecretMissing", err)
+				t.Fatalf("err = %v, want connector.ErrSecretMissing", err)
 			}
 		})
 	}

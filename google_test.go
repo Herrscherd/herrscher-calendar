@@ -98,7 +98,7 @@ func TestAMissingTokenStopsTheCall(t *testing.T) {
 	t.Cleanup(server.Close)
 	service := newService(server.URL, keptSecrets{}, []string{primaryCalendar})
 	if _, err := service.calendarList(context.Background()); !errors.Is(err, connector.ErrSecretMissing) {
-		t.Fatalf("err = %v, want ErrConnectorSecretMissing", err)
+		t.Fatalf("err = %v, want connector.ErrSecretMissing", err)
 	}
 	if called {
 		t.Fatal("the service was called without a token")

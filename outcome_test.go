@@ -88,7 +88,7 @@ func TestBookReadFailureDuringResumeIsUnsent(t *testing.T) {
 	})
 	_, err := writing(bookCall)(t.Context(), service, bookCallFor(t, primaryCalendar))
 	if !errors.Is(err, connector.ErrUnsent) || errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
+		t.Fatalf("err = %v, want connector.ErrUnsent and not ErrOutcomeUnknown", err)
 	}
 	if writes.Load() != 0 {
 		t.Fatalf("%d writes reached the service after a failed read", writes.Load())
