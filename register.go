@@ -1,16 +1,19 @@
 package calendar
 
-import contracts "github.com/Herrscherd/herrscher-contracts"
+import (
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/plugin"
+)
 
 // Kind is the kind of the plugin in herrscher's registry.
 const Kind = "google-calendar"
 
 func init() {
-	contracts.Register(pluginDeclaration())
+	plugin.Register(pluginDeclaration())
 }
 
-func pluginDeclaration() contracts.Plugin {
-	return contracts.Plugin{
+func pluginDeclaration() plugin.Plugin {
+	return plugin.Plugin{
 		Manifest: contracts.Manifest{
 			Kind:     Kind,
 			Category: contracts.CategoryConnector,

@@ -15,17 +15,18 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const testInstance = "agenda"
 
-func syncConfig(t *testing.T, dir string) contracts.ConnectorConfig {
+func syncConfig(t *testing.T, dir string) connector.Config {
 	t.Helper()
 	name, err := contracts.ParseConnectorName(testInstance)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contracts.ConnectorConfig{
+	return connector.Config{
 		Instance: name,
 		Kind:     kindGoogle,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client.apps.example"}},

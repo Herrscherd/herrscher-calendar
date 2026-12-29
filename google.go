@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -68,12 +68,12 @@ func (e *ServiceError) Error() string {
 type service struct {
 	base    string
 	client  *http.Client
-	secrets contracts.ConnectorSecrets
+	secrets connector.Secrets
 	exposed []string
 	state   string
 }
 
-func newService(base string, secrets contracts.ConnectorSecrets, exposed []string) *service {
+func newService(base string, secrets connector.Secrets, exposed []string) *service {
 	return &service{
 		base:    base,
 		client:  &http.Client{Timeout: requestTimeout, CheckRedirect: refuseRedirect},
@@ -166,7 +166,7 @@ func neverConnected(err error) bool {
 }
 
 func (s *service) call(ctx context.Context, method, endpoint string, query url.Values, ifMatch string, payload, out any) (err error) {
-	token, err := s.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	token, err := s.secrets.Secret(ctx, connector.AccessToken)
 	if err != nil {
 		return err
 	}

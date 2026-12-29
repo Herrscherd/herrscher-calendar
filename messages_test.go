@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 type keyedError interface {
@@ -70,10 +70,10 @@ func TestAnErrorWithoutAKeyIsReturnedUnchanged(t *testing.T) {
 }
 
 func TestAnOperationReturnsItsErrorWithTheMessageKey(t *testing.T) {
-	failing := func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error) {
-		return contracts.OperationOutput{}, ErrTooManyPages
+	failing := func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error) {
+		return connector.OperationOutput{}, ErrTooManyPages
 	}
-	_, err := messaged(failing)(t.Context(), nil, contracts.OperationCall{})
+	_, err := messaged(failing)(t.Context(), nil, connector.OperationCall{})
 	if !errors.Is(err, ErrTooManyPages) {
 		t.Fatalf("err = %v, want ErrTooManyPages", err)
 	}
@@ -85,9 +85,9 @@ func TestAnOperationReturnsItsErrorWithTheMessageKey(t *testing.T) {
 
 func TestAMissingStateDirNamesItsCatalogKey(t *testing.T) {
 	var keyed *messageError
-	if !errors.As(synced(func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+	if !errors.As(synced(func(context.Context, connector.Config, connector.Secrets) error {
 		return ErrNoStateDir
-	})(t.Context(), contracts.ConnectorConfig{}, nil), &keyed) {
+	})(t.Context(), connector.Config{}, nil), &keyed) {
 		t.Fatal("a sync without state directory carries no message key")
 	}
 	if keyed.MessageKey() != keyStateDirMissing {

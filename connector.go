@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -66,7 +66,7 @@ type readMeta struct {
 
 const sourceSnapshot = "snapshot"
 
-func (reading eventsReading) meta(call contracts.OperationCall) any {
+func (reading eventsReading) meta(call connector.OperationCall) any {
 	if !reading.cached && !call.OccupationsCapped {
 		return nil
 	}
@@ -79,22 +79,22 @@ func (reading eventsReading) meta(call contracts.OperationCall) any {
 }
 
 // Connector declares the calendar connector.
-func Connector() *contracts.Connector {
+func Connector() *connector.Connector {
 	return connectorWith(googleBase)
 }
 
-func connectorWith(base string) *contracts.Connector {
+func connectorWith(base string) *connector.Connector {
 	calendarSync := &syncer{base: base}
 	reminders := &reminderLedger{}
 	prep := &prepper{}
-	return contracts.NewConnector(Family, kinds(), buildFactory(base),
+	return connector.New(Family, kinds(), buildFactory(base),
 		slices.Concat(
 			agendaOperations(reminders),
 			reminderOperations(reminders),
 			linkOperations(prep),
 			invitationOperations(),
 		)...,
-	).WithHooks(contracts.ConnectorHooks{
+	).WithHooks(connector.Hooks{
 		Peer:         slotSearch{base: base, reminders: reminders}.peer,
 		DeclarePeers: declaredMailInstances,
 		Holds:        holds,
@@ -107,16 +107,16 @@ func connectorWith(base string) *contracts.Connector {
 	})
 }
 
-func notifyBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
-	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+func notifyBoth(reminders *reminderLedger, prep *prepper) func(context.Context, connector.Config, connector.Secrets) ([]connector.OperatorNotice, error) {
+	return func(ctx context.Context, config connector.Config, secrets connector.Secrets) ([]connector.OperatorNotice, error) {
 		due, remindersErr := reminders.due(ctx, config, secrets)
 		prepared, prepErr := prep.due(ctx, config, secrets)
 		return append(due, prepared...), errors.Join(remindersErr, prepErr)
 	}
 }
 
-func acknowledgeBoth(reminders *reminderLedger, prep *prepper) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets, []string) error {
-	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets, ids []string) error {
+func acknowledgeBoth(reminders *reminderLedger, prep *prepper) func(context.Context, connector.Config, connector.Secrets, []string) error {
+	return func(ctx context.Context, config connector.Config, secrets connector.Secrets, ids []string) error {
 		reminded := slices.DeleteFunc(slices.Clone(ids), isPrepNotice)
 		if err := reminders.acknowledge(ctx, config, secrets, reminded); err != nil {
 			return err
@@ -125,41 +125,41 @@ func acknowledgeBoth(reminders *reminderLedger, prep *prepper) func(context.Cont
 	}
 }
 
-func accountParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: contracts.ParamTarget, Required: true}
+func accountParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramAccount, Help: "calendar.param.account", Role: connector.ParamTarget, Required: true}
 }
 
-func fromParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramFrom, Help: "calendar.param.from", Role: contracts.ParamValue, Required: true}
+func fromParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramFrom, Help: "calendar.param.from", Role: connector.ParamValue, Required: true}
 }
 
-func toParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramTo, Help: "calendar.param.to", Role: contracts.ParamValue, Required: true}
+func toParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramTo, Help: "calendar.param.to", Role: connector.ParamValue, Required: true}
 }
 
-func zoneParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramZone, Help: "calendar.param.zone", Role: contracts.ParamValue}
+func zoneParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramZone, Help: "calendar.param.zone", Role: connector.ParamValue}
 }
 
-func calendarParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: contracts.ParamScopedPath, Required: true}
+func calendarParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramCalendar, Help: "calendar.param.calendar", Role: connector.ParamScopedPath, Required: true}
 }
 
-func titleParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramTitle, Help: "calendar.param.title", Role: contracts.ParamValue, Required: true}
+func titleParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramTitle, Help: "calendar.param.title", Role: connector.ParamValue, Required: true}
 }
 
-func kinds() []contracts.ConnectorKind {
-	return []contracts.ConnectorKind{
+func kinds() []connector.Kind {
+	return []connector.Kind{
 		{
-			Name: kindGoogle, Help: "calendar.kind.google", SignIn: contracts.SignInOAuth,
-			Settings: []contracts.ConnectorSetting{
+			Name: kindGoogle, Help: "calendar.kind.google", SignIn: connector.SignInOAuth,
+			Settings: []connector.Setting{
 				{Key: settingClientID, Help: "calendar.setting.client_id", Required: true},
 				{Key: settingCalendars, Help: "calendar.setting.calendars"},
 				{Key: settingMailInstances, Help: "calendar.setting.mail_instances"},
 				{Key: settingPrepMinutes, Help: "calendar.setting.prep_minutes"},
 			},
-			OAuth: contracts.OAuthEndpoint{
+			OAuth: connector.OAuthEndpoint{
 				AuthURL:         googleAuthURL,
 				TokenURL:        googleExchangeURL,
 				ClientIDSetting: settingClientID,
@@ -169,14 +169,14 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(base string) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) (*service, error) {
-	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+func buildFactory(base string) func(context.Context, connector.Config, connector.Secrets) (*service, error) {
+	return func(_ context.Context, config connector.Config, secrets connector.Secrets) (*service, error) {
 		account, err := newAccountService(base, config, secrets)
 		return account, withMessage(err)
 	}
 }
 
-func newAccountService(base string, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*service, error) {
+func newAccountService(base string, config connector.Config, secrets connector.Secrets) (*service, error) {
 	exposed, err := parseCalendars(config.Settings.Get(settingCalendars))
 	if err != nil {
 		return nil, err

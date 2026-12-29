@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-calendar/calendarapi"
 )
@@ -40,7 +40,7 @@ type window struct {
 	zone *time.Location
 }
 
-func readWindow(call contracts.OperationCall) (window, error) {
+func readWindow(call connector.OperationCall) (window, error) {
 	fromText, hasFrom := call.Value(paramFrom)
 	toText, hasTo := call.Value(paramTo)
 	if !hasFrom || !hasTo {
@@ -67,7 +67,7 @@ func readWindow(call contracts.OperationCall) (window, error) {
 	return window{from: from, to: until, zone: zone}, nil
 }
 
-func readZone(call contracts.OperationCall) (*time.Location, error) {
+func readZone(call connector.OperationCall) (*time.Location, error) {
 	name, given := call.Value(paramZone)
 	if !given || name == "" {
 		name = defaultZone
@@ -79,7 +79,7 @@ func readZone(call contracts.OperationCall) (*time.Location, error) {
 	return zone, nil
 }
 
-func readMinutes(call contracts.OperationCall) (time.Duration, error) {
+func readMinutes(call connector.OperationCall) (time.Duration, error) {
 	raw, given := call.Value(paramMinutes)
 	if !given {
 		return 0, ErrMinutesInvalid

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 var errMailDown = errors.New("the mail instance does not answer")
@@ -20,7 +20,7 @@ func meetingWithAna(id, title string, start time.Time) googleEvent {
 	return meeting
 }
 
-func noticeIDs(notices []contracts.OperatorNotice) []string {
+func noticeIDs(notices []connector.OperatorNotice) []string {
 	ids := make([]string, 0, len(notices))
 	for _, notice := range notices {
 		ids = append(ids, notice.ID)

@@ -6,7 +6,7 @@ everything the Google Calendar API needs. herrscher does the rest: the verbs,
 the self tools, the access of each agent, the journal, the quotas and the
 local files.
 
-Category: connector. Port: `contracts.Connector`. Family: `calendar`.
+Category: connector. Port: `connector.Connector`. Family: `calendar`.
 
 ## Operations
 
@@ -212,7 +212,7 @@ whether the directory exists.
 ## Peer hook and calendarapi
 
 The connector offers its free slots to its peers through the `Peer` hook of
-`contracts.ConnectorHooks`: the host gives a peer the instance its operator
+`connector.Hooks`: the host gives a peer the instance its operator
 declared, and only that one. The types a peer needs (`FreeSlotQuery`,
 `FreeSlots`, `Period` and `FreeSlotFinder`) live in `calendarapi`, a Go module
 of its own, versioned by its `calendarapi/vX.Y.Z` tags and without any

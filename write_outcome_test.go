@@ -11,12 +11,13 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 type writeOperation struct {
 	name string
 	verb string
-	run  func(context.Context, *service, contracts.OperationCall) (contracts.OperationOutput, error)
+	run  func(context.Context, *service, connector.OperationCall) (connector.OperationOutput, error)
 }
 
 func writeOperations() []writeOperation {
@@ -28,7 +29,7 @@ func writeOperations() []writeOperation {
 	}
 }
 
-func writeCallFor(t *testing.T, operation string) contracts.OperationCall {
+func writeCallFor(t *testing.T, operation string) connector.OperationCall {
 	t.Helper()
 	call := bookCallFor(t, primaryCalendar)
 	switch operation {
@@ -73,15 +74,15 @@ func runWrite(t *testing.T, operation writeOperation, write http.HandlerFunc) er
 
 func wantUnsent(t *testing.T, err error) {
 	t.Helper()
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatalf("err = %v, want ErrConnectorUnsent and not ErrOutcomeUnknown", err)
+	if !errors.Is(err, connector.ErrUnsent) || errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("err = %v, want connector.ErrUnsent and not ErrOutcomeUnknown", err)
 	}
 }
 
 func wantUnknown(t *testing.T, err error) {
 	t.Helper()
-	if !errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("err = %v, want ErrOutcomeUnknown and not ErrConnectorUnsent", err)
+	if !errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("err = %v, want ErrOutcomeUnknown and not connector.ErrUnsent", err)
 	}
 }
 
@@ -114,7 +115,7 @@ type refusedStatus struct {
 
 func wantRefusedByTheService(t *testing.T, err error, refused refusedStatus) {
 	t.Helper()
-	if errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("err = %v, a refused write is neither unknown nor unsent", err)
 	}
 	if refused.want != nil {
@@ -191,7 +192,7 @@ func TestEveryWriteLostAfterSendingThroughTheDeclaredConnectorIsUnknown(t *testi
 	}))
 	t.Cleanup(server.Close)
 	name := mustName(t, "perso")
-	instance, err := connectorWith(server.URL).Build(t.Context(), contracts.ConnectorConfig{
+	instance, err := connectorWith(server.URL).Build(t.Context(), connector.Config{
 		Instance: name,
 		Kind:     connectorWith(server.URL).Kinds()[0].Name,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client", settingCalendars: primaryCalendar}},
@@ -242,7 +243,7 @@ func TestAWriteWhoseConnectionIsRefusedIsUnsent(t *testing.T) {
 
 func TestEveryDeclaredWriteWithoutATokenTellsTheHostNothingLeft(t *testing.T) {
 	name := mustName(t, "perso")
-	instance, err := connectorWith(googleBase).Build(t.Context(), contracts.ConnectorConfig{
+	instance, err := connectorWith(googleBase).Build(t.Context(), connector.Config{
 		Instance: name,
 		Kind:     connectorWith(googleBase).Kinds()[0].Name,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingClientID: "client", settingCalendars: primaryCalendar}},
@@ -257,8 +258,8 @@ func TestEveryDeclaredWriteWithoutATokenTellsTheHostNothingLeft(t *testing.T) {
 			call.Target = name
 			_, err := instance.Run(t.Context(), operation.name, call)
 			wantUnsent(t, err)
-			if !errors.Is(err, contracts.ErrConnectorSecretMissing) {
-				t.Fatalf("err = %v, want ErrConnectorSecretMissing", err)
+			if !errors.Is(err, connector.ErrSecretMissing) {
+				t.Fatalf("err = %v, want connector.ErrSecretMissing", err)
 			}
 		})
 	}

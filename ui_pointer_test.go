@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const accountsSample = `[{"name":"bravo","kind":"linked","folders":["Projets"],"default":"read","agents":{"agent-a":"write"}},{"name":"alpha","kind":"google-calendar","default":"none"}]`
@@ -39,23 +40,23 @@ func emittedValues(t *testing.T) map[string]any {
 	})
 	account.state = t.TempDir()
 
-	calendars, err := listCalendars(t.Context(), account, contracts.OperationCall{})
+	calendars, err := listCalendars(t.Context(), account, connector.OperationCall{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	calendarPath, err := contracts.ParseScopedPath(primaryCalendar)
+	calendarPath, err := connector.ParseScopedPath(primaryCalendar)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ledger := &reminderLedger{}
-	remembered := contracts.OperationCall{
-		Paths:  map[string]contracts.ScopedPath{paramCalendar: calendarPath},
+	remembered := connector.OperationCall{
+		Paths:  map[string]connector.ScopedPath{paramCalendar: calendarPath},
 		Values: map[string]string{paramTitle: "Standup", paramAt: "2027-01-05T09:00:00Z"},
 	}
 	if _, rememberErr := ledger.remember(t.Context(), account, remembered); rememberErr != nil {
 		t.Fatal(rememberErr)
 	}
-	reminders, err := ledger.listed(t.Context(), account, contracts.OperationCall{})
+	reminders, err := ledger.listed(t.Context(), account, connector.OperationCall{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func checkParam(ref string, row any) error {
 	return resolvePointer(row, "/"+pointer)
 }
 
-func checkBlock(block *contracts.UIBlock, row any, emitted map[string]any) error {
+func checkBlock(block *ui.Block, row any, emitted map[string]any) error {
 	if block.Bind == nil {
 		return checkScope(block, row, emitted)
 	}
@@ -133,7 +134,7 @@ func checkBlock(block *contracts.UIBlock, row any, emitted map[string]any) error
 	return nil
 }
 
-func checkScope(block *contracts.UIBlock, row any, emitted map[string]any) error {
+func checkScope(block *ui.Block, row any, emitted map[string]any) error {
 	for _, field := range block.Fields {
 		if err := resolvePointer(row, field.Path); err != nil {
 			return fmt.Errorf("field %q: %w", field.Path, err)
@@ -147,7 +148,7 @@ func checkScope(block *contracts.UIBlock, row any, emitted map[string]any) error
 	return nil
 }
 
-func checkPointers(bundle contracts.UIBundle, emitted map[string]any) error {
+func checkPointers(bundle ui.Bundle, emitted map[string]any) error {
 	for index := range bundle.Declaration.Views {
 		view := &bundle.Declaration.Views[index]
 		if err := checkBlock(&view.Root, nil, emitted); err != nil {
@@ -167,7 +168,7 @@ func TestTheDeclaredPointersResolveInWhatTheVerbsEmit(t *testing.T) {
 	}
 }
 
-func fieldsOf(block *contracts.UIBlock, fields []*contracts.UIField) []*contracts.UIField {
+func fieldsOf(block *ui.Block, fields []*ui.Field) []*ui.Field {
 	for index := range block.Fields {
 		fields = append(fields, &block.Fields[index])
 	}
@@ -177,23 +178,23 @@ func fieldsOf(block *contracts.UIBlock, fields []*contracts.UIField) []*contract
 	return fields
 }
 
-func declarationFields(declaration *contracts.UIDeclaration) []*contracts.UIField {
-	var fields []*contracts.UIField
+func declarationFields(declaration *ui.Declaration) []*ui.Field {
+	var fields []*ui.Field
 	for index := range declaration.Views {
 		fields = fieldsOf(&declaration.Views[index].Root, fields)
 	}
 	return fields
 }
 
-func declarationBindings(declaration *contracts.UIDeclaration) []*contracts.UIBinding {
-	var bindings []*contracts.UIBinding
+func declarationBindings(declaration *ui.Declaration) []*ui.Binding {
+	var bindings []*ui.Binding
 	for index := range declaration.Views {
 		bindings = append(bindings, allBindings(&declaration.Views[index].Root)...)
 	}
 	return bindings
 }
 
-func renameField(declaration *contracts.UIDeclaration, label, path string) int {
+func renameField(declaration *ui.Declaration, label, path string) int {
 	changed := 0
 	for _, field := range declarationFields(declaration) {
 		if field.Label == label {
@@ -207,24 +208,24 @@ func renameField(declaration *contracts.UIDeclaration, label, path string) int {
 func TestTheDeclaredPointersRefuseAWrongKey(t *testing.T) {
 	cases := []struct {
 		name   string
-		mutate func(*contracts.UIDeclaration) int
+		mutate func(*ui.Declaration) int
 	}{
-		{name: "calendar name read under another case", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "calendar name read under another case", mutate: func(d *ui.Declaration) int {
 			return renameField(d, "calendar.ui.field.calendar", "/Name")
 		}},
-		{name: "calendar identifier read under another key", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "calendar identifier read under another key", mutate: func(d *ui.Declaration) int {
 			return renameField(d, "calendar.ui.field.id", "/Id")
 		}},
-		{name: "account kind read under another key", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "account kind read under another key", mutate: func(d *ui.Declaration) int {
 			return renameField(d, "calendar.ui.field.kind", "/Kind")
 		}},
-		{name: "reminder title read under another key", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "reminder title read under another key", mutate: func(d *ui.Declaration) int {
 			return renameField(d, "calendar.ui.field.title", "/summary")
 		}},
-		{name: "reminder moment read under another key", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "reminder moment read under another key", mutate: func(d *ui.Declaration) int {
 			return renameField(d, "calendar.ui.field.at", "/due")
 		}},
-		{name: "account param reads the listing in the wrong case", mutate: func(d *contracts.UIDeclaration) int {
+		{name: "account param reads the listing in the wrong case", mutate: func(d *ui.Declaration) int {
 			changed := 0
 			for _, binding := range declarationBindings(d) {
 				if ref, bound := binding.Params["account"]; bound {

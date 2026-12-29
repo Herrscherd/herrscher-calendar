@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func allDayServer(t *testing.T, startDay, endDay string) string {
@@ -56,7 +56,7 @@ func TestAllDayEventsAgreeBetweenTheSnapshotAndTheLiveReadInEachZone(t *testing.
 	}
 }
 
-func assertSnapshotAgreesWithLive(t *testing.T, base string, config contracts.ConnectorConfig, dir string, win window, startDay string) {
+func assertSnapshotAgreesWithLive(t *testing.T, base string, config connector.Config, dir string, win window, startDay string) {
 	t.Helper()
 	snap, err := readSnapshotFile(instanceDir(dir, config.Instance))
 	if err != nil {

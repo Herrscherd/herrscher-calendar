@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const bookTitle = "Point projet"
@@ -19,15 +19,15 @@ func bookedJSON(id string, start, end time.Time) string {
 		start.Format(time.RFC3339) + `"},"end":{"dateTime":"` + end.Format(time.RFC3339) + `"}}`
 }
 
-func bookCallFor(t *testing.T, calendar string) contracts.OperationCall {
+func bookCallFor(t *testing.T, calendar string) connector.OperationCall {
 	t.Helper()
-	path, err := contracts.ParseScopedPath(calendar)
+	path, err := connector.ParseScopedPath(calendar)
 	if err != nil {
 		t.Fatal(err)
 	}
 	win := testWindow(t)
-	return contracts.OperationCall{
-		Paths: map[string]contracts.ScopedPath{paramCalendar: path},
+	return connector.OperationCall{
+		Paths: map[string]connector.ScopedPath{paramCalendar: path},
 		Values: map[string]string{
 			paramTitle:  bookTitle,
 			paramFrom:   win.from.Format(time.RFC3339),
@@ -210,8 +210,8 @@ func TestBookHandlerMarksARefusalBeforeTheWriteAsUnsent(t *testing.T) {
 	})
 	call := bookCallFor(t, "hidden@example.com")
 	_, err := writing(bookCall)(context.Background(), service, call)
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrCalendarHidden) {
-		t.Fatalf("err = %v, want ErrConnectorUnsent wrapping ErrCalendarHidden", err)
+	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrCalendarHidden) {
+		t.Fatalf("err = %v, want connector.ErrUnsent wrapping ErrCalendarHidden", err)
 	}
 }
 

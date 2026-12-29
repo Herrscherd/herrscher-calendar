@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
@@ -50,7 +51,7 @@ func declaredMailInstances(settings contracts.PluginConfig) ([]contracts.Connect
 	return names, nil
 }
 
-func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event calendarEvent, guests meetingGuests) (linkedAnswer, error) {
+func linkedMails(ctx context.Context, config connector.Config, event calendarEvent, guests meetingGuests) (linkedAnswer, error) {
 	instances, err := declaredMailInstances(config.Settings)
 	if err != nil {
 		return linkedAnswer{}, err
@@ -71,7 +72,7 @@ func linkedMails(ctx context.Context, config contracts.ConnectorConfig, event ca
 	var absent []string
 	for _, instance := range instances {
 		found, err := searchMail(ctx, config.Peers, instance, query)
-		if errors.Is(err, contracts.ErrPeerAbsent) {
+		if errors.Is(err, connector.ErrPeerAbsent) {
 			absent = append(absent, instance.String())
 			continue
 		}
@@ -114,7 +115,7 @@ func mergeMails(batches [][]mailapi.MailMetadata) []mailapi.MailMetadata {
 	return merged
 }
 
-func searchMail(ctx context.Context, peers contracts.PeerResolver, instance contracts.ConnectorName, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
+func searchMail(ctx context.Context, peers connector.PeerResolver, instance contracts.ConnectorName, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
 	peer, err := peers.Peer(ctx, instance)
 	if err != nil {
 		return nil, err

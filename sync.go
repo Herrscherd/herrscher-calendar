@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -43,7 +44,7 @@ func holds(_ context.Context, dir string, instance contracts.ConnectorName) (boo
 	return exists(instanceDir(dir, instance))
 }
 
-func (s *syncer) forget(_ context.Context, config contracts.ConnectorConfig) error {
+func (s *syncer) forget(_ context.Context, config connector.Config) error {
 	if config.Dir == "" {
 		return ErrNoStateDir
 	}
@@ -60,7 +61,7 @@ func (s *syncer) forget(_ context.Context, config contracts.ConnectorConfig) err
 	return os.RemoveAll(instanceDir(config.Dir, config.Instance))
 }
 
-func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
+func (s *syncer) sync(ctx context.Context, config connector.Config, secrets connector.Secrets) error {
 	if config.Dir == "" {
 		return ErrNoStateDir
 	}
@@ -91,13 +92,13 @@ func (s *syncer) sync(ctx context.Context, config contracts.ConnectorConfig, sec
 	return s.writeIfUnforgotten(config, started, snap, fetchErr)
 }
 
-func (s *syncer) currentGeneration(config contracts.ConnectorConfig) (uint64, error) {
+func (s *syncer) currentGeneration(config connector.Config) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return readGeneration(config.Dir, config.Instance)
 }
 
-func (s *syncer) writeIfUnforgotten(config contracts.ConnectorConfig, started uint64, snap snapshot, fetchErr error) error {
+func (s *syncer) writeIfUnforgotten(config connector.Config, started uint64, snap snapshot, fetchErr error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, err := readGeneration(config.Dir, config.Instance)

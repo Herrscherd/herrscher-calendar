@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func mustName(t *testing.T, raw string) contracts.ConnectorName {
@@ -23,9 +24,9 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 	return name
 }
 
-func prepConfig(t *testing.T, settings map[string]string, peers contracts.PeerResolver) contracts.ConnectorConfig {
+func prepConfig(t *testing.T, settings map[string]string, peers connector.PeerResolver) connector.Config {
 	t.Helper()
-	return contracts.ConnectorConfig{Instance: mustName(t, "agenda"), Dir: t.TempDir(), Settings: contracts.PluginConfig{Settings: settings}, Peers: peers}
+	return connector.Config{Instance: mustName(t, "agenda"), Dir: t.TempDir(), Settings: contracts.PluginConfig{Settings: settings}, Peers: peers}
 }
 
 func TestPrepLeadIsThirtyMinutesUnlessTheOperatorSetsItWithinBounds(t *testing.T) {
@@ -102,7 +103,7 @@ func TestAnAbsentInstanceIsNotifiedAgainWhenItIsAbsentAfterBeingFound(t *testing
 	var prep prepper
 	absentRound := dueRound{searched: true, absent: []string{"gmail-old"}}
 	presentRound := dueRound{searched: true}
-	noticesFor := func(round dueRound) []contracts.OperatorNotice {
+	noticesFor := func(round dueRound) []connector.OperatorNotice {
 		t.Helper()
 		ledger, err := prep.load(state)
 		if err != nil {
@@ -197,7 +198,7 @@ type prepClock struct {
 
 func (c *prepClock) at() time.Time { return c.now }
 
-func newPrepRig(t *testing.T, start time.Time) (*prepper, *fakeCalendar, *prepClock, contracts.ConnectorConfig) {
+func newPrepRig(t *testing.T, start time.Time) (*prepper, *fakeCalendar, *prepClock, connector.Config) {
 	t.Helper()
 	calendar := &fakeCalendar{}
 	server := httptest.NewServer(calendar)
@@ -208,7 +209,7 @@ func newPrepRig(t *testing.T, start time.Time) (*prepper, *fakeCalendar, *prepCl
 	return &prepper{base: server.URL, now: clock.at}, calendar, clock, config
 }
 
-func mustDue(t *testing.T, prep *prepper, config contracts.ConnectorConfig) []contracts.OperatorNotice {
+func mustDue(t *testing.T, prep *prepper, config connector.Config) []connector.OperatorNotice {
 	t.Helper()
 	notices, err := prep.due(t.Context(), config, tokenSecrets(t))
 	if err != nil {
@@ -217,7 +218,7 @@ func mustDue(t *testing.T, prep *prepper, config contracts.ConnectorConfig) []co
 	return notices
 }
 
-func preparedKeys(notices []contracts.OperatorNotice) map[string]bool {
+func preparedKeys(notices []connector.OperatorNotice) map[string]bool {
 	keys := make(map[string]bool)
 	for _, notice := range notices {
 		if !notice.Withdraw {
@@ -227,7 +228,7 @@ func preparedKeys(notices []contracts.OperatorNotice) map[string]bool {
 	return keys
 }
 
-func withdrawnIDs(notices []contracts.OperatorNotice) []string {
+func withdrawnIDs(notices []connector.OperatorNotice) []string {
 	var ids []string
 	for _, notice := range notices {
 		if notice.Withdraw {
@@ -322,8 +323,8 @@ func TestAWithdrawalAcknowledgedAsAlreadyAbsentIsNotRepeatedAndAMeetingMovedBack
 	}
 }
 
-func linkCall(meeting, session string) contracts.OperationCall {
-	return contracts.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: session}}
+func linkCall(meeting, session string) connector.OperationCall {
+	return connector.OperationCall{Values: map[string]string{paramMeeting: meeting, paramSession: session}}
 }
 
 func TestALinkedSessionIsListedInTheNoticeOfItsMeeting(t *testing.T) {
@@ -359,7 +360,7 @@ func TestAMovedMeetingKeepsItsLinkedSessions(t *testing.T) {
 	clock.now = now.Add(10 * time.Minute)
 	calendar.set(timedMeeting("m1", "Point budget", meetingAt.Add(10*time.Minute)))
 	second := mustDue(t, prep, config)
-	var announced []contracts.OperatorNotice
+	var announced []connector.OperatorNotice
 	for _, notice := range second {
 		if !notice.Withdraw {
 			announced = append(announced, notice)

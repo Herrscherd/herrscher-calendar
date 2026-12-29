@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func TestAnOccupationBlocksOneMinuteOfTheWindow(t *testing.T) {
 	win := window{from: clock(9, 0), to: clock(11, 0), zone: time.UTC}
-	occupations := []contracts.Occupation{{Start: clock(10, 0), Title: "tâche", Origin: contracts.OccupationOriginSchedule}}
+	occupations := []connector.Occupation{{Start: clock(10, 0), Title: "tâche", Origin: connector.OccupationOriginSchedule}}
 	free := freeWindows(occupationIntervals(occupations), win, 5*time.Minute)
 	want := []interval{{start: clock(9, 0), end: clock(10, 0)}, {start: clock(10, 1), end: clock(11, 0)}}
 	if len(free) != len(want) {
@@ -59,7 +59,7 @@ func TestFreeRefusesToAnswerWhenTheOccupationsAreCapped(t *testing.T) {
 		t.Errorf("the service was asked %s %s although the occupations are capped", request.Method, request.URL)
 		reply(t, writer, `{"items":[]}`)
 	})
-	call := contracts.OperationCall{
+	call := connector.OperationCall{
 		Values:            map[string]string{paramFrom: "2026-12-07T09:00:00Z", paramTo: "2026-12-07T11:00:00Z", paramMinutes: "15"},
 		OccupationsCapped: true,
 	}
@@ -73,7 +73,7 @@ func TestCreateRefusesToWriteWhenTheOccupationsAreCapped(t *testing.T) {
 		t.Errorf("the service was asked %s %s although the occupations are capped", request.Method, request.URL)
 		reply(t, writer, `{"items":[]}`)
 	})
-	call := contracts.OperationCall{
+	call := connector.OperationCall{
 		Values:            map[string]string{paramFrom: "2026-12-07T09:00:00Z", paramTo: "2026-12-07T11:00:00Z", paramTitle: "Point"},
 		OccupationsCapped: true,
 	}
@@ -95,7 +95,7 @@ func TestAScheduledRunTakesTheSameTimeForCreateAsForFree(t *testing.T) {
 		"exactly at the end":     {start: clock(11, 0), taken: false},
 	}
 	for name, tc := range cases {
-		occupations := []contracts.Occupation{{Start: tc.start, Title: "tâche", Origin: contracts.OccupationOriginSchedule}}
+		occupations := []connector.Occupation{{Start: tc.start, Title: "tâche", Origin: connector.OccupationOriginSchedule}}
 		free := freeWindows(occupationIntervals(occupations), win, time.Minute)
 		if taken := overlapsBusy(nil, occupations, win); taken != tc.taken {
 			t.Errorf("%s: overlapsBusy = %v, want %v", name, taken, tc.taken)
@@ -116,7 +116,7 @@ func TestCreateRefusesATimeAScheduledRunTakes(t *testing.T) {
 		reply(t, writer, `{"items":[]}`)
 	})
 	win := testWindow(t)
-	occupations := []contracts.Occupation{{Start: win.from.Add(30 * time.Minute), Title: "tâche", Origin: contracts.OccupationOriginSchedule}}
+	occupations := []connector.Occupation{{Start: win.from.Add(30 * time.Minute), Title: "tâche", Origin: connector.OccupationOriginSchedule}}
 	_, err := service.createEvent(context.Background(), primaryCalendar, "Point", win, occupations)
 	if !errors.Is(err, ErrEventConflict) {
 		t.Fatalf("err = %v, want ErrEventConflict", err)
