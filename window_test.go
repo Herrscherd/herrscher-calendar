@@ -32,12 +32,21 @@ func TestAWindowRefusesBadBounds(t *testing.T) {
 		"empty":        {paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-28T00:00:00Z"},
 		"reversed":     {paramFrom: "2027-03-29T00:00:00Z", paramTo: "2027-03-28T00:00:00Z"},
 		"over 31 days": {paramFrom: "2027-03-01T00:00:00Z", paramTo: "2027-04-02T00:00:00Z"},
-		"unknown zone": {paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-29T00:00:00Z", paramZone: "Mars/Olympus"},
-		"server zone":  {paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-29T00:00:00Z", paramZone: "Local"},
 	}
 	for name, values := range cases {
 		if _, err := readWindow(windowCall(values)); err == nil {
 			t.Errorf("%s: readWindow accepted %v", name, values)
+		}
+	}
+}
+
+func TestAZoneOutsideTheIANANamesIsTypedAsUnknown(t *testing.T) {
+	for _, zone := range []string{"Mars/Olympus", "Local"} {
+		_, err := readWindow(windowCall(map[string]string{
+			paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-29T00:00:00Z", paramZone: zone,
+		}))
+		if !errors.Is(err, ErrZoneUnknown) {
+			t.Errorf("zone %q: err = %v, want ErrZoneUnknown", zone, err)
 		}
 	}
 }
