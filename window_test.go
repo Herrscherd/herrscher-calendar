@@ -33,6 +33,7 @@ func TestAWindowRefusesBadBounds(t *testing.T) {
 		"reversed":     {paramFrom: "2027-03-29T00:00:00Z", paramTo: "2027-03-28T00:00:00Z"},
 		"over 31 days": {paramFrom: "2027-03-01T00:00:00Z", paramTo: "2027-04-02T00:00:00Z"},
 		"unknown zone": {paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-29T00:00:00Z", paramZone: "Mars/Olympus"},
+		"server zone":  {paramFrom: "2027-03-28T00:00:00Z", paramTo: "2027-03-29T00:00:00Z", paramZone: "Local"},
 	}
 	for name, values := range cases {
 		if _, err := readWindow(windowCall(values)); err == nil {

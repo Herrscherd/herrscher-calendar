@@ -26,7 +26,7 @@ var (
 	ErrWindowInvalid = errors.New("the window needs two RFC 3339 times, the end after the start")
 	// ErrWindowTooLong reports a window longer than the 31 days a call may read.
 	ErrWindowTooLong = errors.New("the window is longer than 31 days")
-	// ErrZoneUnknown reports a time zone name the host's time zone database does not know.
+	// ErrZoneUnknown reports a time zone name the host's time zone database does not know, or "Local", which names the server's own zone.
 	ErrZoneUnknown = errors.New("the time zone is not a known IANA name")
 	// ErrOccupationsCapped reports a free answer refused because the host listed too many of its occupations to tell which times are free.
 	ErrOccupationsCapped = errors.New("the host lists too many occupations in this window to tell its free windows")
@@ -75,6 +75,9 @@ func readZone(call connector.OperationCall) (*time.Location, error) {
 	zone, err := time.LoadLocation(name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrZoneUnknown, err)
+	}
+	if zone == time.Local {
+		return nil, ErrZoneUnknown
 	}
 	return zone, nil
 }
